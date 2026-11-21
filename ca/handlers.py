@@ -9,6 +9,7 @@ from . import github as github_mod
 from . import clock as clk
 from . import digest as digest_mod
 from . import scorecard as scorecard_mod
+from . import crew_triage as crew_mod
 from . import triage as triage_mod
 
 FOCUS_DAYS = 3
@@ -101,7 +102,7 @@ def undo(app, cmd, now: datetime) -> str:
 
 
 def triage(app, cmd, now: datetime) -> str:
-    verdict = triage_mod.triage(app.model, cmd.text, local_date(app, now).isoformat())
+    verdict = crew_mod.triage_for_command(app.model, cmd.text, local_date(app, now).isoformat())  # the normal triage unless CA_USE_CREW=1
     row_id = triage_mod.add_to_tracker(app.conn, verdict, local_date(app, now).isoformat())
     if row_id:
         sync_tracker(app)
