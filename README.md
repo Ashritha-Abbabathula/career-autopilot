@@ -27,6 +27,30 @@ Add company boards to `data/companies.txt`. Text you collected yourself goes in 
 ## Not included, on purpose
 No LinkedIn or Reddit scraping or automation, no automatic applying, no bot-detection evasion. See `DECISIONS.md`.
 
+## Optional: a CrewAI crew for triage (`CA_USE_CREW=1`)
+
+`ca/crew_triage.py` is a second way to answer the `triage` command: three CrewAI agents run one after another, a **scout** (pulls out
+organisation, role, location, deadline), an **analyst** (APPLY, MAYBE, WATCH or SKIP) and a **drafter** (a short note, for APPLY only).
+It is off by default; the normal single-prompt triage runs unless `CA_USE_CREW=1`. The fixed rules (fees, scam wording) still run first
+and the crew is never called for those; the result is the same validated verdict; a failed or nonsense crew answer becomes MAYBE, never a
+made-up verdict; the crew only returns text, so nothing is sent without the usual approval. CrewAI telemetry and trace upload are switched
+off in code. CrewAI is imported only when the crew is built, so the rest of the project still needs just the standard library
+(`pip install "crewai[google-genai]"` to use it).
+
+`scripts/compare_crew_triage.py` ran both triages on the 24 opportunities tracked so far (a short post built from each row's public facts,
+without its saved decision or reasoning; model `gemini-flash-lite-latest`; results in `eval/`):
+
+| | Single prompt | Crew |
+|---|---|---|
+| Agrees with the other triage | 70.8% (17 of 24) | 70.8% |
+| Agrees with the decision saved earlier in the tracker | 62.5% | 41.7% |
+| Decisions: APPLY / WATCH / MAYBE / SKIP | 2 / 3 / 11 / 8 | 2 / 1 / 15 / 6 |
+| Could not judge (answer unusable, so MAYBE) | not measured | 16.7% (4 of 24) |
+
+**The crew is not better.** It says MAYBE more often, misses WATCH, and on one post (FAST-SF 2027) says APPLY where the saved decision was
+SKIP. It also makes about three model calls per post instead of one, which matters on the free daily cap. So it stays behind the flag.
+Agreement is not accuracy, and the saved decisions are earlier scouting, not ground truth; one run on 24 posts.
+
 ## Known limits and untested parts
 - Job level (intern, entry, mid, senior) is guessed from the title only.
 - Skill detection is keyword matching, so it can over- or under-count.

@@ -1,0 +1,29 @@
+{
+  "n": 24,
+  "model": "gemini-flash-lite-latest",
+  "plain_vs_crew_agreement": 0.708,
+  "plain_vs_saved_agreement": 0.625,
+  "crew_vs_saved_agreement": 0.417,
+  "decisions": {
+    "saved": {
+      "APPLY": 3,
+      "WATCH": 6,
+      "SKIP": 9,
+      "MAYBE": 6
+    },
+    "plain": {
+      "APPLY": 2,
+      "WATCH": 3,
+      "SKIP": 8,
+      "MAYBE": 11
+    },
+    "crew": {
+      "WATCH": 1,
+      "MAYBE": 15,
+      "SKIP": 6,
+      "APPLY": 2
+    }
+  },
+  "crew_could_not_judge_rate": 0.167,
+  "note": "agreement is not accuracy; 'saved' is earlier scouting, not ground truth; small set"
+}

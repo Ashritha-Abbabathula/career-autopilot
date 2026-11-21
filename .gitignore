@@ -10,3 +10,7 @@ __pycache__/
 *.sqlite-shm
 *.sqlite-journal
 out/
+
+# per-row comparison stays in the private notes repo (it holds her saved tracker decisions); only the summary is public
+eval/crew_comparison.csv
+compare_run.log
