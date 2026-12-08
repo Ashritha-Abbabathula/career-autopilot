@@ -69,7 +69,7 @@ class ChatTests(unittest.TestCase):
         clock = FakeClock(datetime(2026, 11, 18, 6, 30, tzinfo=timezone.utc))
         s = FakeSender()
         self.assertIn("Moved to Thu 19 Nov", step(app, s, clock, "can you shift the gate stuff to tomorrow"))
-        self.assertIn("did not understand", step(app, s, clock, "what is the weather"))
+        self.assertIn("didn't catch that", step(app, s, clock, "what is the weather"))
         self.assertEqual(step(app, s, clock, "i did some lc"), "Which one did you finish?")
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM tasks WHERE status='done'").fetchone()[0], 0)
 

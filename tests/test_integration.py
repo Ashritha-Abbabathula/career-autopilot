@@ -79,7 +79,7 @@ class ShowAndFocusTests(unittest.TestCase):
         reply = step(app, FakeSender(), at(14, 9), f"show {a}")
         self.assertIn("Dear Professor Mayank", reply)
         self.assertIn("Summer 2027 research internship enquiry", reply)
-        self.assertIn("There is no item 99", step(app, FakeSender(), at(14, 9), "show 99"))
+        self.assertIn("can't find that one", step(app, FakeSender(), at(14, 9), "show 99"))
 
     def test_focus_mode_silences_everything_but_the_card_and_checkin(self):
         conn = loaded()
@@ -105,7 +105,7 @@ class NothingMovesTests(unittest.TestCase):
         self.assertIn("still pending", text)
         self.assertEqual(planner.study_minutes(conn, D("2026-11-18")), before)
         title = planner.left_over(conn, today)[0]["title"]
-        self.assertIn("Marked done", replan.done(conn, title.lower(), today))
+        self.assertIn("✅ Ticked", replan.done(conn, title.lower(), today))
 
     def test_remind_is_a_command(self):
         from ca import router

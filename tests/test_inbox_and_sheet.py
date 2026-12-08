@@ -125,7 +125,7 @@ class AddLinkTests(Rows):
         self.assertEqual(len(tracker.list_apps(self.conn)), 2)
         app.http = FakeHttp().add(200, self.PAGE)
         app.model = FakeModel(["{}"])
-        self.assertIn("already number", handlers.addlink(app, cmd, NOW))
+        self.assertIn("already tracking", handlers.addlink(app, cmd, NOW))
 
     def test_alerts_come_at_seven_three_one_and_zero_days(self):
         tracker.update(self.conn, self.id, status="not started", decision="APPLY", date_applied="",

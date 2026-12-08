@@ -86,6 +86,7 @@ def main() -> int:
             print("Calendar page could not start (port busy); the saved file still works.")
     for note in bootstrap(app, cfg):
         print(note)
+    sender.set_menu()                                      # the '/' menu in Telegram
     mode = "with model" if cfg.gemini_ready else "no model key: fixed commands only"
     print(f"Career Autopilot is running (Telegram, {mode}). Ctrl+C to stop.")
     failures = 0

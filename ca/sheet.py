@@ -17,9 +17,12 @@ def push(conn, http, url: str) -> bool:
         return False
     rows = [[str(r[k] if r[k] is not None else "") for k in tracker.CSV_HEADER] for r in tracker.list_apps(conn)]
     mark = hashlib.sha256(json.dumps([url, rows]).encode()).hexdigest()
+    db.set_setting(conn, "sheet_failed", "0")
     if db.get_setting(conn, "sheet_mark", "") == mark:
         return False
     status, text = http.request("POST", url, body={"header": tracker.CSV_HEADER, "rows": rows}, timeout=40)
+    refused = bool(status) and (status != 200 or text.strip() != "ok")      # status 0 means offline, not refused
+    db.set_setting(conn, "sheet_failed", "1" if refused else "0")
     if status != 200 or text.strip() != "ok":
         print("warning: the Google Sheet did not accept the update")
         return False

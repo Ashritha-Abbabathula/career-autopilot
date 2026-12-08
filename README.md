@@ -68,7 +68,7 @@ Built with Claude's help as a learning project. Plain-English study notes live i
 4. `powershell -File scripts/start_bot.ps1` starts the bot. No public address, tunnel or webhook is needed: it polls Telegram. On Windows, `scripts/install_autostart.ps1` also starts it at sign-in and restarts it if it stops; only one copy can run at a time.
 `add <link>` reads an internship or hackathon page, fills a tracker row and watches the page; reminders come 7, 3, 1 and 0 days before a deadline. Unfinished tasks stay on their day (nothing moves by itself); `remind` lists them.
 
-Reading mail: with the same Gmail settings the bot reads the inbox every 15 minutes, read-only and by plain rules (no mail goes to a model). A rejection marks the application rejected, interviews and deadlines become tasks, and `reopen N` undoes a wrong rejection. With `SHEET_WEBHOOK_URL` set (see `docs/sheet_script.gs`), the Google Sheet is updated and rejected rows are struck through. The nightly check-in shows LeetCode, GitHub and the Sheet link.
+Reading mail: with the same Gmail settings the bot reads the inbox every 15 minutes, read-only and by plain rules (no mail goes to a model). A rejection marks the application rejected, interviews and deadlines become tasks, and `undo` or `reopen <name>` reverses a wrong rejection. With `SHEET_WEBHOOK_URL` set (see `docs/sheet_script.gs`), the Google Sheet is updated and rejected rows are struck through. The nightly check-in shows LeetCode, GitHub and the Sheet link.
 
 Mail drafts: with `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` set, the bot saves each draft into Gmail's Drafts folder and adds a "check and send" task; without them it sends a link that opens the mail pre-filled. LinkedIn has no drafts API, so posts come with a link that opens LinkedIn's composer pre-filled. Nothing is sent or posted by the bot. When an application needs an email (the row says so, or the official page asks for a CV by mail) the bot writes it without being asked. With `RESUME_PYTHON` set, it also builds a resume for that mail using the private `resume_final/build_resume.py` and attaches it.
 
@@ -77,3 +77,10 @@ Mail drafts: with `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` set, the bot saves ea
 
 What is tested (all with fakes, no network): commands, approvals and undo, the outbox rules, the tracker and CSV import, the plan and morning card, replanning with undo, the model client (fallback, cap), intent validation, scheduler windows, LeetCode and GitHub readers, Telegram sending and polling (owner only), and the runner.
 What is not tested: real Telegram, LeetCode, GitHub and Gemini responses; the first live run is the real test.
+
+## Using it day to day
+- **Tap, don't type:** a button row (Today, Pending, Drafts, Sheet, Help) stays under the chat, lists have a tick button per item that updates the message in place, and drafts have "I sent it" and "Skip".
+- **Numbered lists:** `done 2` or `sent 1` means that item on the list last shown. Long lists have "Show more". `help` shows everything on one screen.
+- **Undo anything:** ticks, moves, applications, added links, mail-driven rejections and drafts. `history` lists the last changes; `start fresh` clears an old backlog and can be undone. A mail already sent cannot be unsent.
+- **Backups:** one a day by itself into `<private folder>/backups/` (14 daily and 8 weekly kept). `backup`, `backups` and `restore 1`; restoring asks first and saves the current state. Keys in `.env` are not part of a backup.
+- **Health:** `status` shows Gmail, Sheet, scout and backup. A fault is reported once, with what to do.

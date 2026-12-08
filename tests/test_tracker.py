@@ -54,12 +54,12 @@ class TrackerTests(unittest.TestCase):
 
     def test_summary(self):
         conn = fresh()
-        self.assertEqual(tracker.summary_text(conn), "Your tracker is empty.")
+        self.assertEqual(tracker.summary_text(conn), "Your tracker is empty. Send `add <link>` with an internship page.")
         tracker.import_csv(conn, FIXTURE)
         text = tracker.summary_text(conn)
         self.assertIn("Applied: 1 | To apply: 1 | Watching: 1", text)
         self.assertIn("Example Labs: ML Intern (applied, 2026-10-10)", text)
-        self.assertIn("(deadline 2026-11-30)", text)
+        self.assertIn("(closes 2026-11-30)", text)
 
 
 class DeadlineTests(unittest.TestCase):
@@ -84,7 +84,7 @@ class DeadlineTests(unittest.TestCase):
         deadlines.add_reminder(conn, date(2026, 11, 15), "C")
         deadlines.add_reminder(conn, date(2026, 11, 20), "D")
         self.assertEqual(deadlines.text(conn, TODAY).splitlines(),
-                         ["A - OVERDUE by 1 day", "B - today", "C - tomorrow", "D - in 6 days (20 Nov)"])
+                         ["1. A - OVERDUE by 1 day", "2. B - today", "3. C - tomorrow", "4. D - in 6 days (20 Nov)"])
         deadlines.complete_reminder(conn, r)
         self.assertNotIn("A -", deadlines.text(conn, TODAY))
         self.assertEqual(deadlines.text(fresh(), TODAY), "Nothing due in the next 14 days.")
@@ -99,7 +99,7 @@ class AppsHandlerTests(unittest.TestCase):
         clock = FakeClock(datetime(2026, 11, 14, 6, 30, tzinfo=timezone.utc))
         reply = step(app, FakeSender(), clock, "apps")
         self.assertIn("Applied: 1", reply)
-        self.assertIn("Due soon:", reply)
+        self.assertIn("Due soon", reply)
         self.assertIn("ask a teacher for a letter - tomorrow", reply)
 
 

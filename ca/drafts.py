@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import List, Optional
 from urllib.parse import quote
 
-from . import approvals, contacts, facts as facts_mod, gmail_drafts, planner
+from . import approvals, contacts, facts as facts_mod, gmail_drafts, planner, ui
 from .llm import ModelError, extract_json
 
 PER_DAY = 2                     # new mails to check per day, so outreach stays at a human pace
@@ -237,34 +237,53 @@ def save_to_gmail(conn, gmail: Gmail) -> int:
 
 
 # ---- what you read in Telegram ---------------------------------------------
-def list_text(conn) -> str:
-    rows = [r for r in approvals.pending(conn) if r["kind"] in ("email_draft", "linkedin_post")]
+def waiting(conn) -> list:
+    """Drafts not dealt with yet, newest first."""
+    return [r for r in reversed(approvals.pending(conn)) if r["kind"] in ("email_draft", "linkedin_post")]
+
+
+def list_text(conn, offset: int = 0, limit: int = ui.PAGE) -> str:
+    rows = waiting(conn)
     if not rows:
-        return "No drafts are waiting."
-    lines = [f"{len(rows)} drafts waiting:"]
-    for r in rows:
+        return "💌 No drafts are waiting."
+    lines = [f"💌 **{len(rows)} draft{'s' if len(rows) != 1 else ''} waiting**", ""]
+    for number, r in enumerate(rows[offset:offset + limit], offset + 1):
         task = task_for(conn, r["id"])
         when = date.fromisoformat(task["planned_date"]).strftime("%d %b") if task is not None else ""
-        where = " (in Gmail)" if json.loads(r["payload"]).get("in_gmail") else ""
-        lines.append(f"{r['id']}. {r['summary']}{where}" + (f" - check on {when}" if when else ""))
-    lines.append("Send 'show N' to read one, 'sent N' or 'posted N' when you have, 'skip N' to drop it.")
+        where = " 📎 in Gmail" if json.loads(r["payload"]).get("in_gmail") else ""
+        lines.append(f"{number}. {ui.clean(r['summary'])}{where}" + (f" · check on {when}" if when else ""))
+    lines += ["", "Tap a number to read it."]
     return "\n".join(lines)
+
+
+def list_buttons(conn, offset: int = 0, limit: int = ui.PAGE) -> list:
+    rows = waiting(conn)
+    page = rows[offset:offset + limit]
+    return ui.rows([(f"👀 {n}", f"#show {r['id']}") for n, r in enumerate(page, offset + 1)], 5) + \
+        ui.more_button("drafts", offset + len(page), len(rows))
+
+
+def show_buttons(row) -> list:
+    if row["status"] != "pending":
+        return []
+    done = "📤 I posted it" if row["kind"] == "linkedin_post" else "📤 I sent it"
+    return [[(done, f"#sent {row['id']}"), ("🙈 Skip", f"#skip {row['id']}")]]
 
 
 def show_text(row) -> str:
     payload = json.loads(row["payload"])
     body = payload.get("edited_text") or payload.get("body", "")
+    state = "" if row["status"] == "pending" else f" (already {'done' if row['status'] == 'approved' else 'dropped'})"
     if row["kind"] == "linkedin_post":
-        return (f"Draft {row['id']} ({row['status']}), LinkedIn\n\n{body}\n\n"
-                f"Tap to open it in LinkedIn, ready to post or save:\n{linkedin_link(body)}\n\n"
-                f"Then send 'posted {row['id']}'.")
+        return (f"💼 **LinkedIn post**{state}\n\n{body}\n\n"
+                f"Tap to open it in LinkedIn, ready to post or save:\n{linkedin_link(body)}")
     to = payload.get("to", "")
-    made = f" A resume made for this mail ({payload['resume_focus']} focus) is attached." if payload.get("resume_focus") else ""
+    made = f" A resume made for this mail ({payload['resume_focus']} focus) is attached 📎" if payload.get("resume_focus") else ""
     where = ("It is in your Gmail drafts." + made if payload.get("in_gmail")
              else f"Tap to open it in Gmail, ready to send:\n{mail_link(to, payload.get('subject', ''), body)}")
-    notes = f"\n\nCheck first: {payload['notes']}" if payload.get("notes") else ""
-    return (f"Draft {row['id']} ({row['status']})\n{payload.get('to_note', '')}\nSubject: {payload.get('subject', '')}\n\n"
-            f"{body}{notes}\n\n{where}\n\nRead it, check the resume is attached, press send, then tell me 'sent {row['id']}'.")
+    notes = f"\n\n⚠️ Check first: {payload['notes']}" if payload.get("notes") else ""
+    return (f"💌 **A mail for you**{state}\n{payload.get('to_note', '')}\n**Subject:** {ui.clean(payload.get('subject', ''))}\n\n"
+            f"{body}{notes}\n\n{where}\n\nRead it, check the resume is attached, then press Send.")
 
 
 # ---- writing a new mail ----------------------------------------------------

@@ -85,23 +85,23 @@ def is_fresh(private_dir, today: date) -> bool:
 
 def build_digest(conn, private_dir, today: date) -> str:
     private = Path(private_dir)
-    parts = [f"Digest for {today.strftime('%a %d %b')}"]
+    parts = [f"📰 **Digest for {today.strftime('%a %d %b')}**"]
     due = deadlines.upcoming(conn, today, days=7)
     if due:
-        parts.append("Due this week:\n" + "\n".join("- " + deadlines.label(i, today) for i in due[:6]))
+        parts.append("⏰ **Due this week**\n" + "\n".join(f"{n}. {deadlines.label(i, today)}" for n, i in enumerate(due[:6], 1)))
     opps = open_opportunities(private, today)
     if opps:
         lines = []
-        for r in opps:
+        for n, r in enumerate(opps, 1):
             dl = r.get("deadline") or "deadline unknown"
-            lines.append(f"- {r.get('name', '?')} ({r.get('decision', '')}, {dl})")
-        parts.append("Worth a look:\n" + "\n".join(lines))
+            lines.append(f"{n}. {r.get('name', '?')} ({r.get('decision', '')}, {dl})")
+        parts.append("👀 **Worth a look**\n" + "\n".join(lines))
     mail = mail_items(private, today)
     if mail:
-        parts.append("Mail:\n" + "\n".join(f"- {m.get('kind', 'mail')}: {m.get('subject', '')} ({m.get('summary', '')})".strip() for m in mail))
+        parts.append("📬 **Mail**\n" + "\n".join(f"{n}. {m.get('kind', 'mail')}: {m.get('subject', '')} ({m.get('summary', '')})".strip() for n, m in enumerate(mail, 1)))
     note = scout_note(private)
     if note:
-        parts.append("Scout notes:\n" + note)
+        parts.append("🔎 **Scout notes**\n" + note)
     if len(parts) == 1:
         parts.append("Nothing new. The scout has not written anything yet.")
     return "\n\n".join(parts)

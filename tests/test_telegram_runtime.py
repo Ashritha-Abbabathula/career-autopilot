@@ -69,7 +69,7 @@ class PollTests(unittest.TestCase):
     def test_owner_is_answered_and_strangers_are_ignored_and_not_stored(self):
         http = FakeHttp().add(200, updates((10, OWNER, "help"), (11, "999", "hi bot"), (12, OWNER, None)))
         self.assertEqual(self.poll(http), 1)
-        self.assertEqual(len(self.sender.sent), 1)
+        self.assertEqual(len(self.sender.sent), 2)                       # the sticker gets a kind note
         bodies = [r["body"] for r in self.conn.execute("SELECT body FROM messages WHERE direction='in'")]
         self.assertEqual(bodies, ["help"])                                  # the stranger's text was never stored
         self.assertEqual(db.get_setting(self.conn, "tg_offset"), "13")

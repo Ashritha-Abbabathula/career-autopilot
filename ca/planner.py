@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from . import approvals, db, deadlines
+from . import approvals, db, deadlines, ui
 
 MINUTES = {"dsa": 30, "youtube": 120, "gate": 60}
 ORDER = {"college": 0, "dsa": 1, "gate": 2, "youtube": 3, "touch": 4, "ok": 5, "info": 6}
@@ -120,19 +120,42 @@ def left_over(conn, today: date) -> List:
                         (today.isoformat(),)).fetchall()
 
 
-def left_over_text(conn, today: date, limit: int = 12) -> str:
+def task_line(number: int, row, with_date: bool = False) -> str:
+    when = f"{date.fromisoformat(row['planned_date']).strftime('%d %b')}: " if with_date else ""
+    return f"{number}. {_mark(row)}{when}{ui.clean(row['title'])}"
+
+
+def left_over_text(conn, today: date, limit: int = ui.PAGE, offset: int = 0) -> str:
     rows = left_over(conn, today)
     if not rows:
-        return "Nothing is left over from earlier days."
+        return "🎉 Nothing is left over from earlier days."
     kinds = {}
     for r in rows:
         name = {"dsa": "LeetCode", "gate": "GATE", "youtube": "YouTube", "college": "college"}.get(r["kind"], "other")
         kinds[name] = kinds.get(name, 0) + 1
-    lines = [f"{len(rows)} still pending from earlier days (" + ", ".join(f"{n} {k}" for k, n in kinds.items()) + "):"]
-    lines += [f"- {date.fromisoformat(r['planned_date']).strftime('%d %b')}: {r['title']}" for r in rows[:limit]]
-    if len(rows) > limit:
-        lines.append(f"...and {len(rows) - limit} older ones.")
-    lines.append("Send 'done <words>' to tick one, or 'push <words> to today' to bring it forward.")
+    lines = [f"⏳ **{len(rows)} still pending from earlier days**",
+             ", ".join(f"{n} {k}" for k, n in kinds.items()) + ". Newest first.", ""]
+    lines += [task_line(offset + i + 1, r, with_date=True) for i, r in enumerate(rows[offset:offset + limit])]
+    lines += ["", "Tap ✅ or type `done 1`. Too much? `start fresh` clears the backlog."]
+    return "\n".join(lines)
+
+
+def open_tasks(conn) -> List:
+    """Everything still to do, oldest day first."""
+    rows = conn.execute("SELECT * FROM tasks WHERE status = 'todo' AND planned_date IS NOT NULL").fetchall()
+    return sorted(rows, key=lambda r: (r["planned_date"], ORDER.get(r["kind"], 9), r["id"]))
+
+
+def all_tasks_text(conn, offset: int = 0, limit: int = ui.PAGE) -> str:
+    rows = open_tasks(conn)
+    if not rows:
+        return "🎉 Nothing is open."
+    lines, day = [f"🗂 **{len(rows)} open tasks, by date**"], None
+    for i, r in enumerate(rows[offset:offset + limit]):
+        if r["planned_date"] != day:
+            day = r["planned_date"]
+            lines += ["", f"**{date.fromisoformat(day).strftime('%a %d %b')}**"]
+        lines.append(task_line(offset + i + 1, r))
     return "\n".join(lines)
 
 
@@ -162,66 +185,72 @@ def _fmt_minutes(m: int) -> str:
 
 
 def _mark(row) -> str:
-    return {"done": "[x] ", "skipped": "[-] "}.get(row["status"], "[ ] ")
+    return {"done": "✅ ", "skipped": "➖ "}.get(row["status"], "⬜ ")
 
 
 def day_text(conn, day: date, today: Optional[date] = None) -> str:
     today = today or day
-    head = "Today" if day == today else "Tomorrow" if day == today + timedelta(days=1) else day.strftime("%a")
-    lines = [f"{head}, {day.strftime('%d %b')}"]
+    head = "Today" if day == today else "Tomorrow" if day == today + timedelta(days=1) else day.strftime("%A")
+    lines = [f"📋 **{head}, {day.strftime('%a %d %b')}**"]
     events = events_on(conn, day)
     for e in events:
-        lines.append(f"EXAM: {e['title']}" if is_exam(e["title"]) else f"Fixed: {e['title']}")
+        lines.append(f"📝 EXAM: {ui.clean(e['title'])}" if is_exam(e["title"]) else f"📌 {ui.clean(e['title'])}")
     tasks = tasks_on(conn, day)
     if not tasks and not events:
-        lines.append("Nothing planned. A free day.")
+        lines.append("Nothing planned. A free day 🌿")
         return "\n".join(lines)
     kind = None
-    for t in tasks:
+    for number, t in enumerate(tasks, 1):
         if t["kind"] != kind:
             kind = t["kind"]
-            lines.append(LABEL.get(kind, kind.title()) + ":")
-        lines.append(f"{_mark(t)}{t['title']}")
+            lines += ["", f"**{LABEL.get(kind, kind.title())}**"]
+        lines.append(task_line(number, t))
     minutes = study_minutes(conn, day)
     if minutes:
-        lines.append(f"Study time left: {_fmt_minutes(minutes)}")
+        lines += ["", f"⏱ Study time left: {_fmt_minutes(minutes)}"]
     return "\n".join(lines)
 
 
+def day_buttons(conn, day: date, view: str = "day") -> list:
+    """A tick button for each thing still to do, numbered as in day_text."""
+    todo = [(n, t["id"]) for n, t in enumerate(tasks_on(conn, day), 1) if t["status"] == "todo"]
+    return ui.tick_buttons(todo, f"{view} {day.isoformat()}")
+
+
 def morning_card(conn, today: date) -> str:
-    lines = ["Good morning."]
+    lines = ["☀️ **Good morning!**"]
     exams = [e for e in events_on(conn, today) if is_exam(e["title"])]
     if exams:
-        lines.append(f"Exam day: {exams[0]['title']}. That is the only thing that matters today. All the best.")
-    lines.append(day_text(conn, today))
+        lines.append(f"Exam day: {ui.clean(exams[0]['title'])}. That is the only thing that matters today. All the best 🍀")
+    lines += ["", day_text(conn, today)]
     due = [i for i in deadlines.upcoming(conn, today, days=7)]
     if due:
-        lines.append("Due soon:")
-        lines += [deadlines.label(i, today) for i in due[:5]]
+        lines += ["", "⏰ **Closing soon**"]
+        lines += [f"{n}. {deadlines.label(i, today)}" for n, i in enumerate(due[:5], 1)]
     waiting = len(approvals.pending(conn))
     if waiting:
-        lines.append(f"{waiting} thing{'s' if waiting != 1 else ''} waiting for your yes. Send 'inbox'.")
+        lines += ["", f"💌 {waiting} thing{'s' if waiting != 1 else ''} waiting for you. Send `drafts`."]
     return "\n".join(lines)
 
 
 def week_text(conn, today: date, days: int = 7) -> str:
-    lines = []
-    for d in _days(today, today + timedelta(days=days - 1)):
+    lines = ["🗓 **Your week**", ""]
+    for number, d in enumerate(_days(today, today + timedelta(days=days - 1)), 1):
         tasks = tasks_on(conn, d)
         events = events_on(conn, d)
-        bits = [("EXAM " if is_exam(e["title"]) else "") + e["title"] for e in events]
+        bits = [("EXAM " if is_exam(e["title"]) else "") + ui.clean(e["title"]) for e in events]
         per_kind = {}
         for t in tasks:
             if t["status"] == "todo":
                 per_kind[t["kind"]] = per_kind.get(t["kind"], 0) + 1
         for k in sorted(per_kind, key=lambda k: ORDER.get(k, 9)):
             if k == "college":
-                bits += [t["title"] for t in tasks if t["kind"] == "college" and t["status"] == "todo"]
+                bits += [ui.clean(t["title"]) for t in tasks if t["kind"] == "college" and t["status"] == "todo"]
             else:
                 bits.append(f"{per_kind[k]} {LABEL.get(k, k)}")
         minutes = study_minutes(conn, d)
         tail = f" ({_fmt_minutes(minutes)})" if minutes else ""
-        lines.append(f"{d.strftime('%a %d %b')}: " + ("; ".join(bits) if bits else "free") + tail)
+        lines.append(f"{number}. **{d.strftime('%a %d %b')}**: " + ("; ".join(bits) if bits else "free") + tail)
     return "\n".join(lines)
 
 

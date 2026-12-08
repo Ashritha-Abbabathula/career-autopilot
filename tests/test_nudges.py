@@ -103,10 +103,10 @@ class NudgeTests(unittest.TestCase):
 
     def test_checkin(self):
         text = nudges.checkin(self.conn, D)
-        self.assertIn("6 things not done (6h 10m)", text)
-        self.assertIn("- GATE Algebra: Lec 1", text)
+        self.assertIn("6 things not done yet (6h 10m)", text)
+        self.assertIn("4. GATE Algebra: Lec 1", text)
         self.conn.execute("UPDATE tasks SET status='done'")
-        self.assertIn("everything planned for today is done", nudges.checkin(self.conn, D))
+        self.assertIn("Everything planned for today is done", nudges.checkin(self.conn, D))
 
 
 if __name__ == "__main__":

@@ -43,7 +43,7 @@ class ScriptedDay(unittest.TestCase):
             self.assertIn("Good morning", sender.sent[-1][2])
 
             say = lambda text: step(app, sender, clock, text)
-            self.assertIn("Today, 18 Nov", say("today"))
+            self.assertIn("Today, Wed 18 Nov", say("today"))
             self.assertIn("Moved to Thu 19 Nov", say("push gate to tomorrow"))
             self.assertIn("Undone", say("undo"))
             self.assertIn("Saved to your tracker", say("https://example.org/fellowship"))
@@ -53,7 +53,7 @@ class ScriptedDay(unittest.TestCase):
             a = outreach.queue_draft(conn, SPACE, FACTS)
             self.assertIn("Draft email", say("inbox"))
             self.assertIn("placeholder", say(f"yes {a}"))
-            self.assertIn("Updated item", say(f"edit {a} Dear Professor Mayank, the finished text."))
+            self.assertIn("Updated:", say(f"edit {a} Dear Professor Mayank, the finished text."))
             self.assertIn("Saved as", say(f"yes {a}"))
             self.assertEqual(len(list((root / "drafts" / "ready").glob("*.txt"))), 1)
 

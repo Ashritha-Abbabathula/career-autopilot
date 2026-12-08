@@ -6,12 +6,12 @@ clock, fake http and fake sender.
 from __future__ import annotations
 
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from . import clock as clk
 from . import handlers
-from . import calendar_view, deadlines, research, uistate, db, digest, facts as facts_mod, replan, github, leetcode, linkedin, mentor, nudges, outbox, planner, scheduler, scorecard, sheet, telegram, tracker
+from . import backup, calendar_view, deadlines, research, uistate, db, digest, facts as facts_mod, github, health, journal, leetcode, linkedin, mentor, nudges, outbox, planner, replan, scheduler, scorecard, sheet, telegram, tracker, ui
 from .chat import step
 
 BUILDERS = {}          # extra jobs (for example the weekly scorecard) register a text builder here
@@ -40,7 +40,7 @@ def build_job_text(name, conn, http, cfg, now, today, app=None):
         return research.deadline_alerts(deadlines.upcoming(conn, today, days=8), today)
     if name == "page_watch":
         news = research.watch(conn, http, today)
-        return "Changes on pages you are tracking:\n" + "\n".join(f"- {n}" for n in news) if news else None
+        return "🔔 **Changes on pages you are tracking**\n" + "\n".join(f"{i}. {n}" for i, n in enumerate(news, 1)) if news else None
     if name == "morning_card":
         return planner.morning_card(conn, today)
     if name == "checkin":
@@ -72,6 +72,36 @@ def build_job_text(name, conn, http, cfg, now, today, app=None):
     return fn(conn, http, cfg, now, today) if fn else None
 
 
+def job_buttons(name, app, today) -> list:
+    """Buttons for the two daily lists. Also remembers their numbering, so 'done 2' works on them."""
+    if name == "morning_card":
+        ui.remember(app.conn, "tasks", [t["id"] for t in planner.tasks_on(app.conn, today)])
+        return planner.day_buttons(app.conn, today, view="card")
+    if name == "checkin":
+        ui.remember(app.conn, "tasks", [t["id"] for t in planner.tasks_on(app.conn, today, include_done=False)][:10])
+        return nudges.checkin_buttons(app.conn, today)
+    return []
+
+
+def daily_upkeep(app, now, local) -> None:
+    """Once a day: a backup. After midday: notice a scout that stopped running."""
+    if not app.private_dir:
+        return
+    faults = []
+    if not backup.made_today(app.private_dir, local.date()):
+        try:
+            handlers.make_backup(app, now)
+            faults.append(health.report(app.conn, "backup", True))
+        except Exception as exc:
+            print(f"warning: backup failed ({type(exc).__name__})", file=sys.stderr)
+            faults.append(health.report(app.conn, "backup", False))
+    seen = health.scout_day(app.private_dir)
+    if seen is not None and local.hour >= 12:
+        faults.append(health.report(app.conn, "scout", (local.date() - seen).days < 2))
+    for text in filter(None, faults):
+        outbox.enqueue(app.conn, app.owner, text, "proactive", now=now, buttons=[[("⚙️ Status", "status")]])
+
+
 def tick(app, sender, http, cfg, clock) -> list:
     """Queue every due job, then let the outbox send what the rules allow. Returns the job names handled."""
     now = clock.now()
@@ -93,9 +123,10 @@ def tick(app, sender, http, cfg, clock) -> list:
             print(f"warning: job {name} failed ({type(exc).__name__})", file=sys.stderr)
             text = None
         if text:
-            outbox.enqueue(app.conn, app.owner, text, "proactive", now=now)
+            outbox.enqueue(app.conn, app.owner, text, "proactive", now=now, buttons=job_buttons(name, app, local.date()))
         scheduler.mark_done(app.conn, db, name, local)
         handled.append(name)
+    daily_upkeep(app, now, local)
     queue_new_drafts(app, now)
     read_new_mail(app, now)
     update_sheet(app, http, now)
@@ -121,18 +152,19 @@ def queue_new_drafts(app, now) -> None:
         found = handlers.add_found(app, now)
         if found and not db.focus_active(app.conn, now):
             names = "; ".join(n[:60] for n in found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")
-            outbox.enqueue(app.conn, app.owner, f"Added to your tracker and sheet: {names}.", "proactive", now=now)
+            outbox.enqueue(app.conn, app.owner, f"🎯 Added to your tracker and sheet: {names}", "proactive", now=now,
+                           buttons=[[("🎯 Show applications", "apps")]])
         stuck = handlers.write_due_mails(app, now)
         new = handlers.sync_drafts(app, now)
     except Exception as exc:                                  # a bad file must not stop the bot
         print(f"warning: drafts check failed ({type(exc).__name__})", file=sys.stderr)
         return
     if new and not db.focus_active(app.conn, now):
-        outbox.enqueue(app.conn, app.owner, f"{len(new)} draft{'s' if len(new) != 1 else ''} to check. I added "
-                       "'check and send' tasks to your plan. Send 'drafts' to see them.", "proactive", now=now)
+        outbox.enqueue(app.conn, app.owner, f"💌 **{len(new)} draft{'s' if len(new) != 1 else ''} to check**\n"
+                       "I added 'check and send' to your tasks.", "proactive", now=now, buttons=[[("👀 Show drafts", "drafts")]])
     if stuck and not db.focus_active(app.conn, now):
-        outbox.enqueue(app.conn, app.owner, f"{', '.join(stuck)} needs a mail but publishes no address. "
-                       "Find it on their official page, then send 'mail <name>'.", "proactive", now=now)
+        outbox.enqueue(app.conn, app.owner, f"🔍 {', '.join(stuck)} needs a mail but publishes no address.\n"
+                       "Find it on their official page, then send `mail <name>`.", "proactive", now=now)
 
 
 def read_new_mail(app, now) -> None:
@@ -145,9 +177,14 @@ def read_new_mail(app, now) -> None:
         lines = handlers.check_inbox(app, now)
     except Exception as exc:                                  # a bad mail or a dead network must not stop the bot
         print(f"warning: mail check failed ({type(exc).__name__})", file=sys.stderr)
+        fault = health.report(app.conn, "mail", False)
+        if fault:
+            outbox.enqueue(app.conn, app.owner, fault, "proactive", now=now)
         return
+    health.report(app.conn, "mail", True)
     if lines:
-        outbox.enqueue(app.conn, app.owner, "From your mail:\n" + "\n".join(lines), "proactive", now=now)
+        outbox.enqueue(app.conn, app.owner, "📬 **From your mail**\n" + "\n".join(f"{n}. {x}" for n, x in enumerate(lines, 1)),
+                       "proactive", now=now, buttons=[[("↩️ Undo last", "#undo")]])
 
 
 def update_sheet(app, http, now) -> None:
@@ -157,9 +194,14 @@ def update_sheet(app, http, now) -> None:
         return
     db.set_setting(app.conn, "last_sheet_try", now.isoformat())
     try:
-        sheet.push(app.conn, http, app.sheet_url)
+        pushed = sheet.push(app.conn, http, app.sheet_url)
     except Exception as exc:
         print(f"warning: sheet update failed ({type(exc).__name__})", file=sys.stderr)
+        return
+    if pushed or db.get_setting(app.conn, "sheet_failed", "") == "1":
+        fault = health.report(app.conn, "sheet", pushed)
+        if fault:
+            outbox.enqueue(app.conn, app.owner, fault, "proactive", now=now)
 
 
 def send_attachments(app, sender) -> None:
@@ -191,6 +233,53 @@ def pull_notes(private_dir, run=None) -> bool:
         return False
 
 
+def handle_tap(app, sender, cfg, clock, tap) -> None:
+    """A button press. Ticking rewrites the list where it is; every other button acts like a typed command."""
+    parts = tap.data.split()
+    if not parts or parts[0] not in ("#tick", "#untick"):
+        sender.answer_tap(tap.callback_id)
+        step(app, sender, clock, tap.data, channel="telegram", window_required=False,
+             tz_name=cfg.timezone, quiet_start=cfg.quiet_start, quiet_end=cfg.quiet_end)
+        send_attachments(app, sender)
+        return
+    now = clock.now()
+    today = handlers.local_date(app, now)
+    uistate.sync_tasks_from_state(app.conn)
+    try:
+        if parts[0] == "#tick":
+            task_id, view, arg = int(parts[1]), parts[2], parts[3]
+            with journal.recorded(app.conn, now):
+                replan.done(app.conn, f"id:{task_id}", today, now)
+            note = "Ticked ✅"
+        else:
+            view, arg = parts[1], parts[2]
+            change = replan.last_change(app.conn)
+            if change is None or str(change["id"]) != parts[3]:
+                sender.answer_tap(tap.callback_id, "Something newer changed. Send 'history'.")
+                return
+            note = replan.undo_last(app.conn)
+        if view == "pending":
+            text, buttons = handlers.pending_page(app, today, int(arg))
+        else:
+            day = date.fromisoformat(arg)
+            ui.remember(app.conn, "tasks", [t["id"] for t in planner.tasks_on(app.conn, day)])
+            text = planner.morning_card(app.conn, day) if view == "card" else planner.day_text(app.conn, day, today)
+            buttons = planner.day_buttons(app.conn, day, view)
+    except replan.ReplanError:
+        sender.answer_tap(tap.callback_id, "Already ticked")
+        return
+    except (ValueError, IndexError):
+        sender.answer_tap(tap.callback_id, "That button is old. Send 'today'.")
+        return
+    if parts[0] == "#tick":
+        buttons = buttons + [[("↩️ Undo", f"#untick {view} {arg} {replan.last_change(app.conn)['id']}")]]
+    sender.answer_tap(tap.callback_id, note)
+    try:
+        sender.edit_text(tap.message_id, text, buttons)
+    except telegram.TelegramError as exc:                 # too old to edit: the tick is saved all the same
+        print(f"warning: {exc}", file=sys.stderr)
+
+
 def poll_once(app, sender, http, cfg, clock, wait: int = 25) -> int:
     """Fetch new messages and answer the owner's. Anyone else is ignored and never stored."""
     offset = db.get_setting(app.conn, "tg_offset")
@@ -200,7 +289,14 @@ def poll_once(app, sender, http, cfg, clock, wait: int = 25) -> int:
     answered = 0
     for update_id, chat_id, text in updates:
         db.set_setting(app.conn, "tg_offset", str(update_id + 1))      # advance first: never answer twice
-        if chat_id != cfg.telegram_owner_chat_id or not text:
+        if chat_id != cfg.telegram_owner_chat_id:
+            continue
+        if isinstance(text, telegram.Tap):
+            handle_tap(app, sender, cfg, clock, text)
+            answered += 1
+            continue
+        if not text:                                      # a photo, sticker or voice note
+            sender.send_text(app.owner, "🙈 I can only read text and links for now. Send `help` to see what I can do.")
             continue
         step(app, sender, clock, text, channel="telegram", window_required=False,
              tz_name=cfg.timezone, quiet_start=cfg.quiet_start, quiet_end=cfg.quiet_end)

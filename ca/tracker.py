@@ -11,6 +11,8 @@ from datetime import date
 from pathlib import Path
 from typing import List, Optional
 
+from . import ui
+
 FIELDS = ["organisation", "role_or_programme", "location", "source_link", "date_found", "deadline",
           "match_note", "decision", "resume_version", "date_applied", "method", "contact", "status",
           "next_action", "next_action_date", "notes"]
@@ -197,7 +199,7 @@ def merge_csv(conn, path) -> dict:
                 added += 1
                 continue
             gaps = {k: v for k, v in fields.items() if v.strip() and not (existing[k] or "").strip()
-                    and k not in ("status", "decision")}
+                    and k not in ("status", "decision", "date_applied", "next_action", "next_action_date")}
             if gaps:
                 update(conn, existing["id"], **gaps)
                 filled += 1
@@ -230,26 +232,35 @@ def is_submitted(row) -> bool:
     return (row["status"] or "").strip().lower() in SUBMITTED
 
 
-def summary_text(conn, limit: int = 8) -> str:
-    """A short, honest picture: what is applied, what is being prepared, what is waiting."""
-    rows = list_apps(conn)
-    if not rows:
-        return "Your tracker is empty."
+def ordered(conn) -> tuple:
+    """(applied, to apply, watching), each with the closest closing date first."""
+    def closing(r):
+        found = re.search(r"\d{4}-\d{2}-\d{2}", r["deadline"] or "")
+        return (found.group(0) if found else "9999-99-99", r["id"])
+
+    rows = sorted((r for r in list_apps(conn) if r["status"] != "removed"), key=closing)
     applied = [r for r in rows if is_submitted(r)]
     to_apply = [r for r in rows if not is_submitted(r) and r["decision"] in ("APPLY", "APPLY LATER")]
     maybe = [r for r in rows if not is_submitted(r) and r["decision"] in ("MAYBE", "WATCH")]
-    lines = [f"Applied: {len(applied)} | To apply: {len(to_apply)} | Watching: {len(maybe)}"]
+    return applied, to_apply, maybe
 
-    def show(title, items, extra):
-        if not items:
-            return
-        lines.append(title)
-        for r in items[:limit]:
-            lines.append(f"{r['id']}. {r['organisation']}: {r['role_or_programme']}{extra(r)}")
-        if len(items) > limit:
-            lines.append(f"...and {len(items) - limit} more")
 
-    show("Applied:", applied, lambda r: f" ({r['status']}" + (f", {r['date_applied']}" if r["date_applied"] else "") + ")")
-    show("To apply:", to_apply, lambda r: f" (deadline {r['deadline']})" if r["deadline"] else "")
-    show("Watching:", maybe, lambda r: "")
+def summary_text(conn, offset: int = 0, limit: int = ui.PAGE) -> str:
+    """A short, honest picture: what to apply to, what is applied, what is waiting."""
+    applied, to_apply, maybe = ordered(conn)
+    flat = [("🎯 To apply", r) for r in to_apply] + [("📤 Applied", r) for r in applied] + [("👀 Watching", r) for r in maybe]
+    if not flat:
+        return "Your tracker is empty. Send `add <link>` with an internship page."
+    lines = [f"**Applied: {len(applied)} | To apply: {len(to_apply)} | Watching: {len(maybe)}**"]
+    group = None
+    for number, (title, r) in enumerate(flat[offset:offset + limit], offset + 1):
+        if title != group:
+            group = title
+            lines += ["", f"**{title}**"]
+        extra = ""
+        if title == "📤 Applied":
+            extra = f" ({r['status']}" + (f", {r['date_applied']}" if r["date_applied"] else "") + ")"
+        elif title == "🎯 To apply" and r["deadline"]:
+            extra = f" (closes {r['deadline']})"
+        lines.append(f"{number}. {ui.clean(r['organisation'])}: {ui.clean(r['role_or_programme'])}{extra}")
     return "\n".join(lines)

@@ -112,7 +112,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   status TEXT NOT NULL DEFAULT 'queued'
     CHECK (status IN ('queued','sent','blocked_paused','blocked_budget','blocked_window','failed')),
   sent_at TEXT,
-  error TEXT
+  error TEXT,
+  buttons TEXT
 );
 
 CREATE TABLE IF NOT EXISTS plan_changes (
@@ -165,6 +166,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     if "meta" not in {r["name"] for r in conn.execute("PRAGMA table_info(tasks)")}:      # database from before version 3
         conn.execute("ALTER TABLE tasks ADD COLUMN meta TEXT NOT NULL DEFAULT ''")
+    if "buttons" not in {r["name"] for r in conn.execute("PRAGMA table_info(outbox)")}:
+        conn.execute("ALTER TABLE outbox ADD COLUMN buttons TEXT")
     if conn.execute("SELECT COUNT(*) FROM schema_version").fetchone()[0] == 0:
         conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
     else:  # an older database: the new tables were just created above, so record the new version

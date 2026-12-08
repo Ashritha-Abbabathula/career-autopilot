@@ -5,41 +5,19 @@ Unregistered commands get an honest "not set up yet" instead of a guess.
 """
 from __future__ import annotations
 
+import difflib
 from datetime import datetime
 from typing import Callable, Dict, Optional
 
-from . import approvals, db, drafts, intents, outbox, planner, uistate
+from . import approvals, db, drafts, intents, journal, outbox, planner, uistate, ui
 from .approvals import ApprovalError, Executors
 from .llm import NoModel
 from .router import Command, parse
 
-HELP = (
-    "I can do these:\n"
-    "today / week - your plan\n"
-    "what do i have on the 10th - any day's plan\n"
-    "sheet - the link to your Google Sheet, and the tracker as a file\n"
-    "mail N (or mail ISRO) - write a personalised mail for that tracker row\n"
-    "add <link> - research an internship or hackathon, track it and remind you\n"
-    "remind - what is still pending from earlier days, and what is due\n"
-    "drafts - mail and LinkedIn drafts waiting\n"
-    "check mail - replies, interviews, deadlines and rejections ('reopen N' undoes one)\n"
-    "sent N / posted N - when you have sent or posted one\n"
-    "done <task> / skip <task> - tick or drop something from today\n"
-    "push <task> to <day> - move it (tomorrow, saturday, a date)\n"
-    "3 hours - I only have this much time today\n"
-    "apps - what you have applied to\n"
-    "applied N - mark that tracker row as applied\n"
-    "show N - read an item in full (a draft email, say)\n"
-    "focus - exam mode: only the morning card and evening check-in\n"
-    "calendar - rebuild the calendar page\n"
-    "digest - what the scout found\n"
-    "(paste a link or post and I will judge it)\n"
-    "inbox - things waiting for your yes\n"
-    "yes N / skip N / later N / edit N <text> - answer an item\n"
-    "undo - take back the last change\n"
-    "pause / resume - stop or restart everything I do on my own\n"
-    "help - this list"
-)
+# commands that change something, so one 'undo' can take each of them back
+JOURNALED = ("done", "skip_task", "push", "free", "applied", "addlink", "triage", "reopen", "startfresh", "sent", "skip", "edit")
+TYPOS = ("today", "week", "pending", "drafts", "apps", "sheet", "help", "undo", "history", "backup", "backups",
+         "status", "pause", "resume", "focus", "digest", "calendar", "scorecard", "inbox")
 
 Handler = Callable[["App", Command, datetime], str]
 
@@ -53,6 +31,7 @@ class App:
         self.private_dir = private_dir
         self.output_dir = output_dir or private_dir
         self.attachments = []                  # (filename, bytes, caption) to send as files after the reply
+        self.buttons = []                      # rows of (label, command) under the reply
         self.http = http
         self.leetcode_user = leetcode_user
         self.github_user = github_user
@@ -71,24 +50,42 @@ class App:
         """Log the message, work out the reply, queue it, and return its text."""
         uistate.sync_tasks_from_state(self.conn)               # ticks made on the calendar page count
         db.add_message(self.conn, "in", raw or "", channel=channel, now=now)
+        self.buttons = []
         reply = self._reply(parse(raw), now)
-        outbox.enqueue(self.conn, self.owner, reply, "reply", now=now)
+        outbox.enqueue(self.conn, self.owner, reply, "reply", now=now, buttons=self.buttons)
         return reply
 
     def _reply(self, cmd: Command, now: datetime) -> str:
+        if cmd.kind not in JOURNALED:
+            return self._run(cmd, now)
+        before = self._last_entry()
+        with journal.recorded(self.conn, now):
+            reply = self._run(cmd, now)
+        if self._last_entry() != before:
+            self.buttons = self.buttons + [[("↩️ Undo", f"#undo {self._last_entry()}")]]
+        return reply
+
+    def _last_entry(self):
+        return self.conn.execute("SELECT MAX(id) FROM plan_changes").fetchone()[0]
+
+    def _run(self, cmd: Command, now: datetime) -> str:
         try:
             if cmd.kind == "empty":
-                return "Say 'help' to see what I can do."
+                return "👋 Send `help` to see what I can do."
             if cmd.kind == "help":
-                return HELP
+                self.buttons = [list(row) for row in ui.HELP_BUTTONS]
+                return ui.help_text()
             if cmd.kind == "pause":
                 db.set_paused(self.conn, True)
-                return "Paused. I will not message you on my own or approve anything until you say 'resume'."
+                return "⏸ Paused. I won't message you on my own or approve anything until you send `resume`."
             if cmd.kind == "resume":
                 db.set_paused(self.conn, False)
-                return "Resumed."
+                return "▶️ Resumed. I'm back."
             if cmd.kind == "inbox":
                 return self._inbox()
+            if cmd.kind == "skip" and cmd.number is not None and not cmd.args.get("id") \
+                    and ui.last_kind(self.conn) == "tasks" and "skip_task" in self.handlers:
+                return self.handlers["skip_task"](self, Command("skip_task", args={"task": str(cmd.number)}), now)
             if cmd.kind in ("yes", "skip", "later", "edit"):
                 return self._answer(cmd, now)
             fn = self.handlers.get(cmd.kind)
@@ -98,44 +95,48 @@ class App:
                 return self._undo(now)
             if cmd.kind == "free_text":
                 return self._free_text(cmd, now)
-            return f"'{cmd.kind}' is not set up yet."
+            return "🛠 That one is not set up yet. Send `help` to see what I can do."
         except ApprovalError as exc:
             return str(exc)
 
     # ---- approvals ---------------------------------------------------
     def _inbox(self) -> str:
-        rows = approvals.pending(self.conn)
+        rows = list(reversed(approvals.pending(self.conn)))
         if not rows:
-            return "Nothing is waiting for you."
-        lines = [f"{len(rows)} waiting:"] + [f"{r['id']}. {r['summary']}" for r in rows]
-        lines.append("Reply 'yes N', 'skip N', 'later N' or 'edit N <text>'.")
+            return "📭 Nothing is waiting for you."
+        ui.remember(self.conn, "drafts", [r["id"] for r in rows])
+        lines = [f"📬 **{len(rows)} waiting**", ""] + [f"{n}. {ui.clean(r['summary'])}" for n, r in enumerate(rows, 1)]
+        lines += ["", "Send `yes 1`, `skip 1`, `later 1` or `edit 1 <new text>`."]
         return "\n".join(lines)
 
     def _target(self, cmd: Command) -> int:
         if cmd.number is not None:
-            return cmd.number
+            picked = None if cmd.args.get("id") else ui.pick(self.conn, "drafts", cmd.number)
+            return picked if picked is not None else cmd.number
         rows = approvals.pending(self.conn)
         if len(rows) == 1:
             return rows[0]["id"]
         if not rows:
-            raise ApprovalError("Nothing is waiting for you.")
-        raise ApprovalError("More than one item is waiting. Say which, like 'yes 3'. Send 'inbox' to see them.")
+            raise ApprovalError("📭 Nothing is waiting for you.")
+        raise ApprovalError("More than one is waiting. Say which, like `yes 2`. Send `inbox` to see them.")
 
     def _answer(self, cmd: Command, now: datetime) -> str:
         n = self._target(cmd)
+        row = approvals.get(self.conn, n)
+        name = ui.clean(row["summary"]) if row is not None else f"item {n}"
         if cmd.kind == "yes":
-            return approvals.approve(self.conn, n, self.executors, now=now) or f"Done: item {n}."
+            return approvals.approve(self.conn, n, self.executors, now=now) or f"✅ Done: {name}"
         if cmd.kind == "skip":
             approvals.reject(self.conn, n, now=now)
             drafts.close_task(self.conn, n, "skipped")
-            return f"Skipped item {n}."
+            return f"🙈 Skipped: {name}"
         if cmd.kind == "later":
             approvals.later(self.conn, n)
-            return f"Okay, item {n} stays in your inbox."
+            return f"👌 Okay, it stays waiting: {name}"
         if not cmd.text:
-            raise ApprovalError("Tell me the new text, like 'edit 3 shorter version'.")
+            raise ApprovalError("Tell me the new text, like `edit 1 shorter version`.")
         approvals.edit(self.conn, n, cmd.text)
-        return f"Updated item {n}. Reply 'yes {n}' to approve it."
+        return f"✏️ Updated: {name}"
 
     def _undo(self, now: datetime) -> str:
         row = approvals.last_approved(self.conn)
@@ -145,11 +146,19 @@ class App:
 
     # ---- free text ---------------------------------------------------
     def _free_text(self, cmd: Command, now: datetime) -> str:
-        """Ask the model what she meant, then run it through the same handlers a typed command uses."""
+        """Catch a typo, else ask the model what was meant, then run it like a typed command."""
+        word = cmd.text.strip().lower().strip(" .!?")
+        close = difflib.get_close_matches(word, TYPOS, n=1, cutoff=0.75) if len(word.split()) == 1 else []
+        if close and close[0] != word:
+            self.buttons = [[(f"Yes, {close[0]}", close[0]), ("❓ Help", "help")]]
+            return f"🤔 Did you mean **{close[0]}**?"
         from .handlers import local_date
         today = local_date(self, now)
         titles = [t["title"] for t in planner.tasks_on(self.conn, today, include_done=False)]
         intent = intents.interpret(self.model, cmd.text, today, titles)
         if intent.command is None or intent.command.kind == "free_text":
-            return intent.ask or "I did not understand that. Say 'help' to see what I can do."
+            if intent.ask:
+                return intent.ask
+            self.buttons = [[("❓ Show what I can do", "help")]]
+            return "🤔 I didn't catch that. Send `help` to see what I can do."
         return self._reply(intent.command, now)

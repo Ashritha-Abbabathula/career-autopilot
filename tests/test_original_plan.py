@@ -75,13 +75,13 @@ class TickSyncTests(unittest.TestCase):
         uistate.put(conn, "dsa-done", json.dumps({"66": 1, "y0": 1, "c0": 1}))      # ticks made on the page
         self.assertEqual(uistate.sync_tasks_from_state(conn), 3)
         text = planner.day_text(conn, D("2026-10-06"))
-        self.assertIn("[x] LeetCode 66: Plus One", text)
-        self.assertIn("[x] ML playlist: videos 1-4", text)
-        self.assertIn("[ ] LeetCode 49: Group Anagrams", text)
+        self.assertIn("✅ LeetCode 66: Plus One", text)
+        self.assertIn("✅ ML playlist: videos 1-4", text)
+        self.assertIn("⬜ LeetCode 49: Group Anagrams", text)
         self.assertEqual(uistate.sync_tasks_from_state(conn), 0)                      # stable
         uistate.put(conn, "dsa-done", json.dumps({}))                                  # unticked on the page
         uistate.sync_tasks_from_state(conn)
-        self.assertIn("[ ] LeetCode 66: Plus One", planner.day_text(conn, D("2026-10-06")))
+        self.assertIn("⬜ LeetCode 66: Plus One", planner.day_text(conn, D("2026-10-06")))
 
     def test_bot_done_is_ticked_on_the_page_and_undo_unticks_it(self):
         conn = loaded()
@@ -102,7 +102,7 @@ class TickSyncTests(unittest.TestCase):
         app = build_app(conn)
         uistate.put(conn, "dsa-done", json.dumps({"66": 1, "49": 1}))
         clock = FakeClock(datetime(2026, 10, 6, 6, 30, tzinfo=timezone.utc))
-        self.assertIn("[x] LeetCode 66: Plus One", step(app, FakeSender(), clock, "today"))
+        self.assertIn("✅ LeetCode 66: Plus One", step(app, FakeSender(), clock, "today"))
 
     def test_state_keys_and_sizes_are_validated(self):
         conn = loaded()
@@ -193,7 +193,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.post("/api/state", {"k": "dsa-done", "v": json.dumps({"66": 1})}), 200)
         conn = db.connect(self.path)
         self.assertEqual(uistate.get(conn, "notes"), '[{"t":"hello"}]')
-        self.assertIn("[x] LeetCode 66: Plus One", planner.day_text(conn, D("2026-10-06")))     # the bot sees the tick at once
+        self.assertIn("✅ LeetCode 66: Plus One", planner.day_text(conn, D("2026-10-06")))     # the bot sees the tick at once
         conn.close()
         with urllib.request.urlopen(self.base + "/", timeout=5) as r:                              # and a reload shows it
             self.assertIn("hello", r.read().decode())

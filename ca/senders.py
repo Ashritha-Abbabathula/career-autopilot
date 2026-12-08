@@ -19,11 +19,22 @@ class FakeSender:
     def __init__(self, fail: bool = False):
         self.sent: List[Tuple[str, str, str]] = []   # (kind, to, body)
         self.fail = fail
+        self.buttons: list = []                      # buttons of the messages that had any
+        self.edits: list = []
+        self.taps: list = []
 
-    def send_text(self, to: str, body: str) -> None:
+    def send_text(self, to: str, body: str, buttons=None) -> None:
         if self.fail:
             raise RuntimeError("simulated failure")
         self.sent.append(("text", to, body))
+        if buttons:
+            self.buttons.append(buttons)
+
+    def edit_text(self, message_id: int, body: str, buttons=None) -> None:
+        self.edits.append((message_id, body, buttons))
+
+    def answer_tap(self, callback_id: str, note: str = "") -> None:
+        self.taps.append((callback_id, note))
 
     def send_template(self, to: str, template_name: str, body: str) -> None:
         if self.fail:
@@ -34,8 +45,8 @@ class FakeSender:
 class ConsoleSender(FakeSender):
     """Prints instead of sending; for the chat simulator."""
 
-    def send_text(self, to: str, body: str) -> None:
-        super().send_text(to, body)
+    def send_text(self, to: str, body: str, buttons=None) -> None:
+        super().send_text(to, body, buttons)
         print(body)
 
     def send_template(self, to: str, template_name: str, body: str) -> None:

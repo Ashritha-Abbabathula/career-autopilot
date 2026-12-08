@@ -50,8 +50,8 @@ class DigestTests(unittest.TestCase):
         deadlines.add_reminder(conn, date(2026, 11, 16), "Request the bonafide")
         with tempfile.TemporaryDirectory() as tmp:
             text = digest.build_digest(conn, folder(tmp), TODAY)
-        for piece in ("Due this week:", "Request the bonafide - in 2 days", "Worth a look:", "Soon Fellowship (APPLY, 2026-11-20)",
-                      "Mail:", "interview: Interview slot (pick a time)", "Scout notes:\nFirst note\nSecond note"):
+        for piece in ("Due this week", "Request the bonafide - in 2 days", "Worth a look", "Soon Fellowship (APPLY, 2026-11-20)",
+                      "**Mail**", "interview: Interview slot (pick a time)", "**Scout notes**\nFirst note\nSecond note"):
             self.assertIn(piece, text)
         self.assertNotIn("Title", text)
 

@@ -5,12 +5,13 @@ can put things back exactly. Fixed items (exam preparation) never move.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
-from . import planner, uistate
+from . import journal, planner, uistate, ui
 
 KIND_WORDS = {
     "leetcode": "dsa", "lc": "dsa", "dsa": "dsa", "problem": "dsa", "problems": "dsa",
@@ -24,6 +25,10 @@ _IN_DAYS = re.compile(r"^in\s+(\d+)\s+days?$")
 
 class ReplanError(Exception):
     """A refused change. The message is safe to show to the owner."""
+
+    def __init__(self, message: str, buttons=None):
+        super().__init__(message)
+        self.buttons = buttons or []
 
 
 def parse_day(text: str, today: date) -> Optional[date]:
@@ -54,6 +59,8 @@ def parse_day(text: str, today: date) -> Optional[date]:
 def find_tasks(conn, query: str, day: date) -> List:
     """Tasks still to do on `day` that the words point at: a kind word, 'all', a number, or part of a title."""
     q = (query or "").strip().lower()
+    if q.startswith("id:"):
+        return conn.execute("SELECT * FROM tasks WHERE id = ? AND status = 'todo'", (int(q[3:]),)).fetchall()
     todo = planner.tasks_on(conn, day, include_done=False)
     if q in ("all", "everything", "all of it"):
         return todo
@@ -94,7 +101,7 @@ def _from_earlier(conn, query: str, day: date) -> List:
     words = q.split()
     if len(words) == 2 and words[0] in KIND_WORDS and words[1].isdigit():
         q = words[1]
-    if not q or q in KIND_WORDS or q in ("all", "everything", "all of it"):
+    if not q or q.startswith("id:") or q in KIND_WORDS or q in ("all", "everything", "all of it"):
         return []
     rows = conn.execute("SELECT * FROM tasks WHERE status = 'todo' AND planned_date < ? ORDER BY planned_date DESC, id",
                         (day.isoformat(),)).fetchall()
@@ -103,15 +110,31 @@ def _from_earlier(conn, query: str, day: date) -> List:
     return hits[:1]
 
 
+def _suggest(conn, query: str, day: date):
+    """The word the owner probably meant, or None."""
+    todo = planner.tasks_on(conn, day, include_done=False)
+    kinds = [w for w, k in KIND_WORDS.items() if any(t["kind"] == k for t in todo) and len(w) > 2]
+    words = {w.strip(".,:()").lower() for t in todo for w in t["title"].split() if len(w) > 3}
+    hit = difflib.get_close_matches(query.lower(), kinds + sorted(words), n=1, cutoff=0.7)
+    return hit[0] if hit else None
+
+
 def _need(conn, query: str, day: date) -> List:
     rows = find_tasks(conn, query, day) or _from_earlier(conn, query, day)
+    if not rows and query.startswith("id:"):
+        raise ReplanError("👌 That one is already ticked or dropped.")
     if not rows:
-        raise ReplanError(f"I could not find '{query}' in what is left for {day.strftime('%d %b')}. Send 'today' to see the list.")
+        guess = _suggest(conn, query, day)
+        if guess:
+            raise ReplanError(f"🤔 Hmm, I don't see \"{ui.clean(query)}\". Did you mean **{ui.clean(guess)}**?",
+                              [[(f"Yes, tick {guess}"[:40], f"#done {guess}"), ("📋 Show my list", "today")]])
+        raise ReplanError(f"🤔 I don't see \"{ui.clean(query)}\" on your list. Send `today` to look.",
+                          [[("📋 Show my list", "today")]])
     return rows
 
 
 def _names(rows, limit: int = 4) -> str:
-    names = [r["title"] for r in rows[:limit]]
+    names = [ui.clean(r["title"]) for r in rows[:limit]]
     if len(rows) > limit:
         names.append(f"and {len(rows) - limit} more")
     return "; ".join(names)
@@ -122,33 +145,33 @@ def done(conn, query: str, today: date, now: Optional[datetime] = None) -> str:
     _apply(conn, "done", [r["id"] for r in rows], now, status="done")
     uistate.mirror_tasks_to_state(conn, [r["id"] for r in rows])      # the calendar page shows it ticked too
     left = planner.study_minutes(conn, today)
-    tail = f" Study time left today: {planner._fmt_minutes(left)}." if left else " That is everything for today."
-    return f"Marked done: {_names(rows)}." + tail
+    tail = f"\nStudy time left today: {planner._fmt_minutes(left)}." if left else "\nThat is everything for today 🎉"
+    return f"✅ Ticked: {_names(rows)}" + tail
 
 
 def skip(conn, query: str, today: date, now: Optional[datetime] = None) -> str:
     rows = _need(conn, query, today)
     _apply(conn, "skip", [r["id"] for r in rows], now, status="skipped")
-    return f"Skipped: {_names(rows)}. Say 'undo' to bring it back."
+    return f"➖ Skipped: {_names(rows)}"
 
 
 def push(conn, query: str, to_text: str, today: date, now: Optional[datetime] = None) -> str:
     target = parse_day(to_text, today)
     if target is None:
-        raise ReplanError(f"I did not understand the day '{to_text}'. Try 'tomorrow', 'saturday' or a date like 2026-12-01.")
+        raise ReplanError(f"Which day is \"{ui.clean(to_text)}\"? Try `tomorrow`, `saturday` or a date like 2026-12-01.")
     if target <= today:
-        raise ReplanError("I can only push things to a later day.")
+        raise ReplanError("I can only move things to a later day.")
     rows = _need(conn, query, today)
     fixed = [r for r in rows if not r["movable"]]
     movable = [r for r in rows if r["movable"]]
     if not movable:
-        raise ReplanError(f"{_names(fixed)} is fixed and cannot move.")
+        raise ReplanError(f"📌 {_names(fixed)} is fixed and cannot move.")
     _apply(conn, "push", [r["id"] for r in movable], now, planned_date=target.isoformat())
     load = planner.study_minutes(conn, target)
-    msg = f"Moved to {target.strftime('%a %d %b')}: {_names(movable)}. That day now has {planner._fmt_minutes(load)} of study."
+    msg = f"➡️ Moved to {target.strftime('%a %d %b')}: {_names(movable)}\nThat day now has {planner._fmt_minutes(load)} of study."
     if fixed:
-        msg += f" Left in place (fixed): {_names(fixed)}."
-    return msg + " Say 'undo' to put it back."
+        msg += f"\nLeft in place (fixed): {_names(fixed)}"
+    return msg
 
 
 def free_hours(conn, hours: float, today: date, now: Optional[datetime] = None) -> str:
@@ -169,9 +192,9 @@ def free_hours(conn, hours: float, today: date, now: Optional[datetime] = None) 
     tomorrow = today + timedelta(days=1)
     _apply(conn, "free_hours", [t["id"] for t in move], now, planned_date=tomorrow.isoformat())
     lines = [f"For {hours:g} hours I kept {planner._fmt_minutes(used)}:" if keep else f"Nothing fits in {hours:g} hours, so today is clear."]
-    lines += [f"- {t['title']}" for t in keep]
+    lines += [f"{n}. {ui.clean(t['title'])}" for n, t in enumerate(keep, 1)]
     lines.append(f"Moved to tomorrow: {_names(move)}.")
-    lines.append(f"Tomorrow now has {planner._fmt_minutes(planner.study_minutes(conn, tomorrow))} of study. Say 'undo' to put it back.")
+    lines.append(f"Tomorrow now has {planner._fmt_minutes(planner.study_minutes(conn, tomorrow))} of study.")
     return "\n".join(lines)
 
 
@@ -183,12 +206,16 @@ def undo_last(conn) -> Optional[str]:
     row = last_change(conn)
     if row is None:
         return None
-    before = json.loads(row["before_json"])
-    for item in before:
-        conn.execute("UPDATE tasks SET planned_date = ?, status = ? WHERE id = ?",
-                     (item["planned_date"], item["status"], item["id"]))
-    conn.execute("UPDATE plan_changes SET undone = 1 WHERE id = ?", (row["id"],))
-    conn.commit()
-    uistate.mirror_tasks_to_state(conn, [item["id"] for item in before])
-    n = len(before)
-    return f"Undone: put {n} item{'s' if n != 1 else ''} back as before."
+    what = journal.label(row)
+    if row["kind"] == "journal":
+        journal.undo(conn, row)
+    else:
+        before = json.loads(row["before_json"])
+        for item in before:
+            conn.execute("UPDATE tasks SET planned_date = ?, status = ? WHERE id = ?",
+                         (item["planned_date"], item["status"], item["id"]))
+        conn.execute("UPDATE plan_changes SET undone = 1 WHERE id = ?", (row["id"],))
+        conn.commit()
+        uistate.mirror_tasks_to_state(conn, [item["id"] for item in before])
+    return f"↩️ Undone. I took back: {what}"
+

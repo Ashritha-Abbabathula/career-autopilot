@@ -10,6 +10,7 @@ so 'resume' and 'help' still answer.
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
@@ -20,12 +21,12 @@ WINDOW = timedelta(hours=24)
 
 
 def enqueue(conn, to: str, body: str, kind: str = "reply", template_name: Optional[str] = None,
-            send_after: Optional[datetime] = None, now: Optional[datetime] = None) -> int:
+            send_after: Optional[datetime] = None, now: Optional[datetime] = None, buttons: Optional[list] = None) -> int:
     now = now or datetime.now(timezone.utc)
     cur = conn.execute(
-        "INSERT INTO outbox (created_at, to_number, kind, body, template_name, send_after) VALUES (?,?,?,?,?,?)",
+        "INSERT INTO outbox (created_at, to_number, kind, body, template_name, send_after, buttons) VALUES (?,?,?,?,?,?,?)",
         (now.isoformat(timespec="seconds"), to, kind, body, template_name,
-         (send_after or now).isoformat(timespec="seconds")))
+         (send_after or now).isoformat(timespec="seconds"), json.dumps(buttons) if buttons else None))
     conn.commit()
     return cur.lastrowid
 
@@ -79,6 +80,8 @@ def flush(conn, sender, now: datetime, tz_name: str = "Asia/Kolkata", quiet_star
         try:
             if use_template:
                 sender.send_template(row["to_number"], row["template_name"], row["body"])
+            elif row["buttons"]:
+                sender.send_text(row["to_number"], row["body"], buttons=json.loads(row["buttons"]))
             else:
                 sender.send_text(row["to_number"], row["body"])
         except Exception as exc:  # record the type only, never details that might hold a token

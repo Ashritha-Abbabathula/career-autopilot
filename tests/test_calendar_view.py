@@ -152,7 +152,7 @@ class ServerTests(unittest.TestCase):
         conn = db.connect(self.path)
         self.assertEqual(conn.execute("SELECT status FROM tasks WHERE id = ?", (self.tid,)).fetchone()["status"], "done")
         # and the bot's own view agrees
-        self.assertIn("[x] LeetCode 7: Problem 7", planner.day_text(conn, TODAY))
+        self.assertIn("✅ LeetCode 7: Problem 7", planner.day_text(conn, TODAY))
         conn.close()
 
     def test_refusals(self):
@@ -183,7 +183,7 @@ class BotTests(unittest.TestCase):
         self.assertIn("http://localhost:8765/", reply)
         self.assertIn("Wed 18 Nov", reply)
         app.private_dir = ""
-        self.assertIn("CA_PRIVATE_DIR", step(app, FakeSender(), clock, "calendar"))
+        self.assertIn("notes folder", step(app, FakeSender(), clock, "calendar"))
 
     def test_morning_refresh_is_silent(self):
         conn = loaded()

@@ -62,11 +62,11 @@ class TextTests(unittest.TestCase):
     def test_day_text(self):
         conn, _ = loaded()
         text = planner.day_text(conn, D("2026-11-18"))
-        self.assertTrue(text.startswith("Today, 18 Nov"))
-        self.assertIn("LeetCode:\n[ ] LeetCode 7: Problem 7", text)
+        self.assertTrue(text.startswith("📋 **Today, Wed 18 Nov**"))
+        self.assertIn("**LeetCode**\n1. ⬜ LeetCode 7: Problem 7", text)
         self.assertIn("Study time left: 6h 10m", text)                    # 3x30 + 100 + 60 + 120
-        self.assertIn("Nothing planned. A free day.", planner.day_text(conn, D("2026-12-25")))
-        self.assertTrue(planner.day_text(conn, D("2026-11-15"), today=D("2026-11-14")).startswith("Tomorrow"))
+        self.assertIn("Nothing planned. A free day", planner.day_text(conn, D("2026-12-25")))
+        self.assertTrue(planner.day_text(conn, D("2026-11-15"), today=D("2026-11-14")).startswith("📋 **Tomorrow"))
 
     def test_morning_card_on_exam_day(self):
         conn, _ = loaded()
@@ -75,9 +75,9 @@ class TextTests(unittest.TestCase):
         card = planner.morning_card(conn, D("2026-11-16"))
         self.assertIn("Exam day: Maths FAT", card)
         self.assertIn("EXAM: Maths FAT", card)
-        self.assertIn("Only you can do:\n[ ] Request the certificate", card)
+        self.assertIn("**Only you can do**\n2. ⬜ Request the certificate", card)
         self.assertIn("Send the form - tomorrow", card)
-        self.assertIn("1 thing waiting for your yes", card)
+        self.assertIn("1 thing waiting for you", card)
 
     def test_morning_card_on_plain_and_empty_days(self):
         conn, _ = loaded()
@@ -89,11 +89,11 @@ class TextTests(unittest.TestCase):
     def test_week_text(self):
         conn, _ = loaded()
         lines = planner.week_text(conn, D("2026-11-14")).splitlines()
-        self.assertEqual(len(lines), 7)
-        self.assertEqual(lines[0], "Sat 14 Nov: 1 LeetCode (30m)")
-        self.assertEqual(lines[1], "Sun 15 Nov: Maths preparation; 1 LeetCode (30m)")
-        self.assertIn("EXAM Maths FAT", lines[2])
-        self.assertEqual(planner.week_text(conn, D("2027-03-01"), days=1), "Mon 01 Mar: free")
+        self.assertEqual(len(lines), 9)                                   # a heading, a gap and seven numbered days
+        self.assertEqual(lines[2], "1. **Sat 14 Nov**: 1 LeetCode (30m)")
+        self.assertEqual(lines[3], "2. **Sun 15 Nov**: Maths preparation; 1 LeetCode (30m)")
+        self.assertIn("EXAM Maths FAT", lines[4])
+        self.assertTrue(planner.week_text(conn, D("2027-03-01"), days=1).endswith("1. **Mon 01 Mar**: free"))
 
     def test_exam_word_matching(self):
         self.assertTrue(planner.is_exam("DAA FAT"))
@@ -107,8 +107,8 @@ class HandlerTests(unittest.TestCase):
         # 20:00 UTC on the 14th is already the 15th in India
         clock = FakeClock(datetime(2026, 11, 14, 20, 0, tzinfo=timezone.utc))
         s = FakeSender()
-        self.assertIn("Today, 15 Nov", step(app, s, clock, "today"))
-        self.assertTrue(step(app, s, clock, "week").startswith("Sun 15 Nov"))
+        self.assertIn("Today, Sun 15 Nov", step(app, s, clock, "today"))
+        self.assertTrue(step(app, s, clock, "week").startswith("🗓 **Your week**"))
 
 
 if __name__ == "__main__":

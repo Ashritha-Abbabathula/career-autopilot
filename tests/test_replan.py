@@ -47,10 +47,10 @@ class ChangeTests(unittest.TestCase):
     def test_done_then_undo(self):
         conn = loaded()
         msg = replan.done(conn, "leetcode", GATE_DAY)
-        self.assertIn("Marked done", msg)
+        self.assertIn("✅ Ticked", msg)
         self.assertIn("4h 40m", msg)
         self.assertEqual(planner.study_minutes(conn, GATE_DAY), 280)
-        self.assertIn("put 3 items back", replan.undo_last(conn))
+        self.assertIn("Undone. I took back", replan.undo_last(conn))
         self.assertEqual(planner.study_minutes(conn, GATE_DAY), 370)
         self.assertIsNone(replan.undo_last(conn))                                # nothing left to undo
 
@@ -98,7 +98,7 @@ class ChangeTests(unittest.TestCase):
     def test_skip(self):
         conn = loaded()
         replan.skip(conn, "youtube", GATE_DAY)
-        self.assertIn("[-] Video set 2", planner.day_text(conn, GATE_DAY))
+        self.assertIn("➖ Video set 2", planner.day_text(conn, GATE_DAY))
 
 
 class ChatTests(unittest.TestCase):
@@ -115,11 +115,11 @@ class ChatTests(unittest.TestCase):
         return step(self.app, self.s, self.clock, text)
 
     def test_conversation(self):
-        self.assertIn("Marked done: LeetCode 7", self.say("done leetcode 7"))
+        self.assertIn("✅ Ticked: LeetCode 7", self.say("done leetcode 7"))
         self.assertIn("Moved to Thu 19 Nov", self.say("push youtube to tomorrow"))
         self.assertIn("Skipped", self.say("skip lec 2"))
-        self.assertIn("could not find", self.say("done unicorn"))
-        self.assertIn("did not understand the day", self.say("push gate to someday"))
+        self.assertIn("I don't see", self.say("done unicorn"))
+        self.assertIn("Which day is", self.say("push gate to someday"))
         self.assertIn("I kept", self.say("i only have 2 hours"))
         self.assertIn("Undone", self.say("undo"))
 
@@ -129,7 +129,7 @@ class ChatTests(unittest.TestCase):
         self.clock.advance(minutes=5)
         self.assertEqual(self.say(f"yes {a}"), "Email sent.")
         self.assertEqual(self.say("undo"), "Email recalled.")                    # the approval was later
-        self.assertIn("put 3 items back", self.say("undo"))                      # then the plan change
+        self.assertIn("Undone. I took back", self.say("undo"))                      # then the plan change
         self.assertEqual(self.say("undo"), "There is nothing to undo.")
 
 

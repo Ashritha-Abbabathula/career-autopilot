@@ -119,4 +119,4 @@ def deadline_alerts(items, today: date) -> Optional[str]:
     close = [i for i in items if i.days_left(today) in ALERT_DAYS]
     if not close:
         return None
-    return "Deadlines coming up:\n" + "\n".join("- " + deadlines.label(i, today) for i in close[:10])
+    return "⏰ **Deadlines coming up**\n" + "\n".join(f"{n}. {deadlines.label(i, today)}" for n, i in enumerate(close[:10], 1))

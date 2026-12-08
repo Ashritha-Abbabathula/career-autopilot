@@ -10,12 +10,18 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from .dates import find_day
+from .ui import KEYBOARD_WORDS
 
-MENU_WORDS = {"today", "week", "apps", "inbox", "pause", "resume", "undo", "help", "focus", "digest", "scorecard", "calendar", "drafts", "sheet"}
+MENU_WORDS = {"today", "week", "apps", "inbox", "pause", "resume", "undo", "help", "focus", "digest", "scorecard", "calendar", "drafts", "sheet", "history", "backup", "backups", "status"}
 _REPLY = re.compile(r"^(yes|y|ok|approve|skip|no|later|edit)\b\s*#?(\d+)?\s*(.*)$", re.I)
 _PUSH = re.compile(r"^push\s+(.+?)\s+(?:to|until|till)\s+(.+)$", re.I)
 _FREE = re.compile(r"^(?:i\s+(?:only\s+)?have\s+|only\s+|free\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b(?:\s+(?:free|left|today))*$", re.I)
 _DONE = re.compile(r"^done\s+(.+)$", re.I)
+_ALL = re.compile(r"^(?:show\s+)?(?:me\s+)?(?:all\s+(?:my\s+|the\s+)?tasks?|all|everything)$", re.I)
+_FRESH = re.compile(r"^(?:start\s+(?:over\s+)?fresh|clear\s+(?:the\s+|my\s+)?(?:backlog|pending))$", re.I)
+_RESTORE = re.compile(r"^restore\s+(.+)$", re.I)
+_STATUS = re.compile(r"^(?:are\s+you\s+(?:ok|okay|alive|working)|is\s+everything\s+(?:ok|okay|working))$", re.I)
+_BUTTON = re.compile(r"^#(sent|show|skip|restore|startfresh|more|done|pushall)\b\s*(.*)$", re.S)
 _SHOW = re.compile(r"^show\s+#?(\d+)$", re.I)
 _APPLIED = re.compile(r"^applied\s+(?:to\s+|for\s+)?(.+)$", re.I)
 _TRIAGE = re.compile(r"^(?:triage|check|look at)\s+(.+)$", re.I | re.S)
@@ -28,7 +34,7 @@ _CHECKMAIL = re.compile(r"^(?:(?:check|read)\s+(?:my\s+|the\s+)?(?:mails?|e-?mai
 _REMIND = re.compile(r"^(?:remind(?:er|ers| me)?|remainder|pending|backlog|"
                      r"what(?:'?s| is)?\s+(?:remaining|pending|overdue|left over)(?:\s+from\s+.*)?)$", re.I)
 _ADD = re.compile(r"^(?:please\s+)?(?:add|track|save)\b", re.I)
-_REOPEN = re.compile(r"^reopen\s+#?(\d+)$", re.I)
+_REOPEN = re.compile(r"^reopen\s+#?(.+)$", re.I)
 _DRAFTS = re.compile(r"^(?:(?:show|send|give)\s+)?(?:me\s+)?(?:my\s+|the\s+|all\s+)?(?:(?:mail|email|linkedin)s?\s+)?drafts?$|^(?:my\s+)?(?:mails|emails)$", re.I)
 _MAIL = re.compile(r"^(?:(?:write|draft|make|prepare)\s+(?:me\s+)?)?(?:a\s+|an\s+|the\s+)?(?:mail|email)\s+(?:for|to|about)?\s*(.+)$", re.I)
 _SHEET = re.compile(r"\b(?:sheet|spreadsheet)\b", re.I)
@@ -54,13 +60,54 @@ class Command:
     args: dict = field(default_factory=dict)
 
 
+def _button(text: str) -> Command:
+    """A tapped button. Ids here are real ids, never positions in a list."""
+    if text.split()[0] == "#undo":
+        entry = text.split()[-1]
+        return Command("undo", number=int(entry) if entry.isdigit() else None)
+    m = _BUTTON.match(text)
+    if not m:
+        return Command("empty")
+    kind, rest = m.group(1), m.group(2).strip()
+    if kind in ("sent", "show", "skip") and rest.isdigit():
+        return Command(kind, number=int(rest), args={"id": True})
+    if kind == "restore":
+        return Command("restore", args={"file": rest})
+    if kind == "startfresh":
+        return Command("startfresh", args={"sure": True})
+    if kind == "more":
+        what, _, offset = rest.partition(" ")
+        return Command("more", args={"what": what, "offset": int(offset) if offset.isdigit() else 0})
+    if kind == "done":
+        return Command("done", args={"task": rest})
+    if kind == "pushall":
+        return Command("push", args={"task": "all", "to": "tomorrow", "day": rest})
+    return Command("empty")
+
+
 def parse(raw: str) -> Command:
     text = (raw or "").strip()
     if not text:
         return Command("empty")
+    text = KEYBOARD_WORDS.get(text, text)
+    if text.startswith("/"):                                  # Telegram's menu sends /today
+        text = text[1:].split("@")[0].strip() or "help"
+    if text.startswith("#"):
+        return _button(text)
     word = text.lower().strip(" .!?")
     if word in MENU_WORDS:
         return Command(word)
+    if word == "start":
+        return Command("help")
+    if _ALL.match(word):
+        return Command("alltasks", text=text)
+    if _FRESH.match(word):
+        return Command("startfresh", text=text)
+    if _STATUS.match(word):
+        return Command("status", text=text)
+    m = _RESTORE.match(text)
+    if m:
+        return Command("restore", args={"what": m.group(1).strip()}, text=text)
     m = _PUSH.match(text)
     if m:
         return Command("push", args={"task": m.group(1).strip(), "to": m.group(2).strip().lower()}, text=text)
@@ -96,7 +143,10 @@ def parse(raw: str) -> Command:
         return Command("checkmail", text=text)
     m = _REOPEN.match(text)
     if m:
-        return Command("reopen", number=int(m.group(1)), text=text)
+        what = m.group(1).strip()
+        if what.isdigit():
+            return Command("reopen", number=int(what), text=text)
+        return Command("reopen", args={"what": what}, text=text)
     m = _SENT.match(text)
     if m:
         return Command("sent", number=int(m.group(1)), text=text)

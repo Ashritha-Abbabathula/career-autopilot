@@ -24,7 +24,7 @@ class TranscriptTests(unittest.TestCase):
     def test_full_conversation(self):
         conn, app, s, clock, log = make()
         self.assertIn("help", step(app, s, clock, "hello there"))
-        self.assertEqual(step(app, s, clock, "inbox"), "Nothing is waiting for you.")
+        self.assertEqual(step(app, s, clock, "inbox"), "📭 Nothing is waiting for you.")
         a = approvals.create(conn, "email", "Email Prof X")
         self.assertIn(f"{a}. Email Prof X", step(app, s, clock, "inbox"))
         self.assertEqual(step(app, s, clock, "yes"), "Email sent.")        # only one pending: number optional
@@ -39,8 +39,8 @@ class TranscriptTests(unittest.TestCase):
         b = approvals.create(conn, "email", "two")
         self.assertIn("Say which", step(app, s, clock, "yes"))
         self.assertEqual(log, [])
-        self.assertEqual(step(app, s, clock, f"skip {a}"), f"Skipped item {a}.")
-        self.assertEqual(step(app, s, clock, f"later {b}"), f"Okay, item {b} stays in your inbox.")
+        self.assertEqual(step(app, s, clock, f"skip {a}"), "🙈 Skipped: one")
+        self.assertEqual(step(app, s, clock, f"later {b}"), "👌 Okay, it stays waiting: two")
         self.assertIn("new text", step(app, s, clock, f"edit {b}"))
         self.assertIn("Updated", step(app, s, clock, f"edit {b} shorter"))
 
@@ -50,7 +50,7 @@ class TranscriptTests(unittest.TestCase):
         self.assertIn("Paused", step(app, s, clock, "pause"))
         self.assertIn("paused", step(app, s, clock, f"yes {a}").lower())
         self.assertEqual(log, [])
-        self.assertEqual(step(app, s, clock, "resume"), "Resumed.")
+        self.assertEqual(step(app, s, clock, "resume"), "▶️ Resumed. I'm back.")
         self.assertEqual(step(app, s, clock, f"yes {a}"), "Email sent.")
         self.assertEqual(len(s.sent), 4)                                    # replies went out even while paused
 

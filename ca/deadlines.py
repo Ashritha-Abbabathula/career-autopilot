@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import List, Optional
 
-from . import tracker
+from . import tracker, ui
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ def upcoming(conn, today: date, days: int = 14) -> List[Due]:
             continue
         d = parse_date(r["deadline"])
         if d and d <= horizon and r["decision"] in ("APPLY", "APPLY LATER", "MAYBE", "WATCH"):
-            items.append(Due(d, f"Deadline: {r['organisation']}, {r['role_or_programme']}", "application", r["id"]))
+            items.append(Due(d, ui.clean(f"Deadline: {r['organisation']}, {r['role_or_programme']}"), "application", r["id"]))
         n = parse_date(r["next_action_date"])
         if n and n <= horizon and r["next_action"]:
             items.append(Due(n, f"{r['organisation']}: {r['next_action']}", "next_action", r["id"]))
@@ -77,7 +77,7 @@ def text(conn, today: date, days: int = 14, limit: int = 8) -> str:
     items = upcoming(conn, today, days)
     if not items:
         return f"Nothing due in the next {days} days."
-    lines = [label(i, today) for i in items[:limit]]
+    lines = [f"{n}. {label(i, today)}" for n, i in enumerate(items[:limit], 1)]
     if len(items) > limit:
         lines.append(f"...and {len(items) - limit} more")
     return "\n".join(lines)
