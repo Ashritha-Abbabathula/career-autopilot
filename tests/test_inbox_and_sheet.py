@@ -1,5 +1,7 @@
+import tempfile
 import unittest
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 from ca import db, handlers, inbox, router, sheet, tracker
 from ca.app import App
@@ -84,6 +86,27 @@ class SheetTests(Rows):
         http = FakeHttp()
         self.assertFalse(sheet.push(self.conn, http, "https://example.com/hook"))
         self.assertEqual(http.calls, [])
+
+
+
+
+class FoundTests(Rows):
+    def test_a_shared_word_does_not_make_two_organisations_the_same(self):
+        tracker.add(self.conn, "Science Academies", "Summer Research Fellowship 2027")
+        self.assertIsNone(tracker.find_similar(self.conn, "ETH Zurich, Computer Science", "Student Summer Research Fellowship"))
+
+    CSV = ("id,date_found,name,organiser,location,deadline,link,decision,reasoning,status\n"
+           "1,2026-12-01,Summer Fellowship,ETH,Zurich,2026-12-16,https://a.example,APPLY,fits,to decide\n"
+           "2,2026-12-01,Old internship,DRDO,Delhi,2026-06-01 (closed),https://b.example,WATCH,x,watching\n"
+           "3,2026-12-01,Skipped one,Foo,Pune,unknown,https://c.example,SKIP,x,\n")
+
+    def test_only_open_relevant_finds_are_added_and_only_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "opportunities.csv"
+            path.write_text(self.CSV, encoding="utf-8")
+            self.assertEqual(tracker.add_found(self.conn, path, TODAY), ["Summer Fellowship"])
+            self.assertEqual(tracker.add_found(self.conn, path, TODAY), [])
+        self.assertEqual(len(tracker.list_apps(self.conn)), 2)
 
 
 if __name__ == "__main__":

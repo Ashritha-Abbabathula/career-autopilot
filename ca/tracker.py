@@ -6,6 +6,7 @@ Excel or Google Sheets, edited there, and imported back.
 from __future__ import annotations
 
 import csv
+import re
 from datetime import date
 from pathlib import Path
 from typing import List, Optional
@@ -57,6 +58,10 @@ def find(conn, organisation: str, role_or_programme: str):
 _STOP = {"the", "of", "and", "for", "a", "an", "in", "at", "to", "summer", "intern", "internship", "program", "programme", "2026", "2027", "fellowship", "research"}
 
 
+# words many different organisations share, so they do not make two of them the same one
+_SHARED = {"science", "sciences", "computer", "institute", "indian", "technology", "university", "centre", "center", "lab", "labs"}
+
+
 def _words(text: str) -> set:
     return {w for w in "".join(c.lower() if c.isalnum() else " " for c in text or "").split() if w not in _STOP and len(w) > 2}
 
@@ -69,7 +74,7 @@ def find_similar(conn, organisation: str, role_or_programme: str, link: str = ""
     for r in rows:
         if link and (r["source_link"] or "").strip().rstrip("/").lower() == link:
             return r
-    org, role = _words(organisation), _words(role_or_programme)
+    org, role = _words(organisation) - _SHARED, _words(role_or_programme)
     for r in rows:
         same_org = org & _words(r["organisation"])
         same_role = role & _words(r["role_or_programme"])
@@ -125,6 +130,52 @@ def import_csv(conn, path) -> dict:
                 update(conn, existing["id"], **fields)
                 updated += 1
     return {"added": added, "updated": updated, "skipped": skipped}
+
+
+def _listed(conn, org: str, name: str, link: str) -> bool:
+    """Already in the tracker: the same link, or the same organisation offering the same thing."""
+    link, plain = link.rstrip("/").lower(), "internship" in name.lower()
+    for r in conn.execute("SELECT * FROM applications"):
+        if link and (r["source_link"] or "").rstrip("/").lower() == link:
+            return True
+        if r["organisation"].strip().lower() != org.lower():
+            continue
+        if r["role_or_programme"].strip().lower() == name.lower() or (plain and "internship" in r["role_or_programme"].lower()):
+            return True
+    return False
+
+
+def add_found(conn, path, today: date) -> List[str]:
+    """Bring the scout's relevant finds (APPLY and WATCH, still open) into the tracker. Each is added once.
+
+    Returns the names added. A find already in the tracker, or removed by her later, is not added again."""
+    p = Path(path)
+    if not p.is_file():
+        return []
+    with p.open(newline="", encoding="utf-8-sig") as fh:
+        finds = list(csv.DictReader(fh))
+    added = []
+    for f in finds:
+        decision = (f.get("decision") or "").upper()
+        name, org = (f.get("name") or "").strip(), (f.get("organiser") or f.get("name") or "").strip()
+        if decision not in ("APPLY", "APPLY LATER", "WATCH") or not name:
+            continue
+        key = f"found_{f.get('id') or name}"
+        if conn.execute("SELECT 1 FROM settings WHERE key = ?", (key,)).fetchone():
+            continue
+        deadline, status = (f.get("deadline") or "unknown").strip(), (f.get("status") or "").lower()
+        dates_in = re.findall(r"\d{4}-\d{2}-\d{2}", deadline)
+        if "closed" in f"{deadline} {status}".lower() or "passed" in status or (dates_in and max(dates_in) < today.isoformat()):
+            continue
+        link = (f.get("link") or "").strip()
+        if not _listed(conn, org, name, link):
+            add(conn, org, name, location=f.get("location", ""), source_link=link, date_found=f.get("date_found", ""),
+                deadline=deadline, decision=decision, match_note=(f.get("reasoning") or "")[:200],
+                status="watching" if decision == "WATCH" else "not started")
+            added.append(name)
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)", (key, today.isoformat()))
+    conn.commit()
+    return added
 
 
 def merge_csv(conn, path) -> dict:

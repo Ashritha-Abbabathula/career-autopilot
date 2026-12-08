@@ -116,6 +116,10 @@ def queue_new_drafts(app, now) -> None:
         return
     db.set_setting(app.conn, "last_draft_check", now.isoformat())
     try:
+        found = handlers.add_found(app, now)
+        if found and not db.focus_active(app.conn, now):
+            names = "; ".join(n[:60] for n in found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")
+            outbox.enqueue(app.conn, app.owner, f"Added to your tracker and sheet: {names}.", "proactive", now=now)
         stuck = handlers.write_due_mails(app, now)
         new = handlers.sync_drafts(app, now)
     except Exception as exc:                                  # a bad file must not stop the bot

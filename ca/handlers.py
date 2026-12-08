@@ -205,6 +205,16 @@ def sheet_link(private_dir) -> str:
     return f"https://docs.google.com/spreadsheets/d/{id_file.read_text(encoding='utf-8').strip()}/edit"
 
 
+def add_found(app, now: datetime) -> list:
+    """The scout's relevant finds go into the tracker, and so into the Sheet."""
+    if not app.private_dir:
+        return []
+    added = tracker.add_found(app.conn, Path(app.private_dir) / "tracker" / "opportunities.csv", local_date(app, now))
+    if added:
+        sync_tracker(app)
+    return added
+
+
 def drafts(app, cmd, now: datetime) -> str:
     sync_drafts(app, now)
     return drafts_mod.list_text(app.conn)
