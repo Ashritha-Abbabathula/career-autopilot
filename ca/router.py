@@ -17,6 +17,7 @@ _SHOW = re.compile(r"^show\s+#?(\d+)$", re.I)
 _APPLIED = re.compile(r"^applied\s+(?:to\s+|for\s+)?(.+)$", re.I)
 _TRIAGE = re.compile(r"^(?:triage|check|look at)\s+(.+)$", re.I | re.S)
 _LINK = re.compile(r"https?://\S+", re.I)
+_POSTING = re.compile(r"\b(?:internship|interns?|fellowship|hackathon|scholarship|stipend|apply by|applications? (?:open|close))\b", re.I)
 _SKIPTASK = re.compile(r"^skip\s+(?!#?\d+\b)(.+)$", re.I)
 
 
@@ -66,5 +67,7 @@ def parse(raw: str) -> Command:
     if m and (_LINK.search(m.group(1)) or len(m.group(1)) > 80):
         return Command("triage", text=m.group(1).strip())
     if _LINK.search(text):
+        return Command("triage", text=text)
+    if len(text) > 120 and _POSTING.search(text):          # a pasted post with no link
         return Command("triage", text=text)
     return Command("free_text", text=text)

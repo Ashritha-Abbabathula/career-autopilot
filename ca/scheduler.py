@@ -25,7 +25,7 @@ JOBS = [
     Job("history_sync", 5, 30, 600),     # reads your public LeetCode and GitHub history for the calendar
     Job("tracker_sync", 6, 30, 600),     # silently keeps the tracker CSV and the database in step
     Job("morning_card", 7, 30, 240),
-    Job("digest", 9, 0, 180),
+    Job("digest", 9, 0, 780),            # waits until 10 pm for the scout, which runs whenever the laptop is on
     Job("streak_nudge", 20, 0, 90),
     Job("checkin", 21, 0, 90),
     Job("streak_last_call", 22, 0, 45),

@@ -90,6 +90,8 @@ def tick(app, sender, http, cfg, clock) -> list:
         if focus and name not in QUIET_JOBS and name not in FOCUS_ALLOWED:
             scheduler.mark_done(app.conn, db, name, local)        # focus mode: skipped, not queued for later
             continue
+        if name == "digest" and not digest.is_fresh(cfg.private_dir, local.date()):
+            continue                                              # the scout is late: not done yet, look again later
         try:
             text = build_job_text(name, app.conn, http, cfg, now, local.date(), app)
         except Exception as exc:                                  # one broken job must not stop the others

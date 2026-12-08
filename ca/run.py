@@ -6,6 +6,7 @@ Stop with Ctrl+C.
 """
 from __future__ import annotations
 
+import socket
 import sys
 import time
 
@@ -34,12 +35,30 @@ def _absolute(cfg):
                    output_dir=fix(cfg.output_dir) if cfg.output_dir else "")
 
 
+LOCK_PORT = 8764
+
+
+def single_instance(port: int = LOCK_PORT):
+    """Hold a local port while the bot runs. Returns None if another copy already holds it."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", port))
+    except OSError:
+        sock.close()
+        return None
+    return sock
+
+
 def main() -> int:
     cfg = _absolute(load_config(env_file=str(ROOT / ".env")))
     if not cfg.telegram_ready:
         print("Telegram is not set up. Fill TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_CHAT_ID in .env, "
               "then run: python -m ca.check_env")
         return 1
+    lock = single_instance()
+    if lock is None:
+        print("The bot is already running on this computer. Two copies would fight over Telegram.")
+        return 0
     conn = db.connect(cfg.db_path)
     db.init_schema(conn)
     http, clock = UrllibHttp(), SystemClock()

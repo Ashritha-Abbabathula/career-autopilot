@@ -138,9 +138,11 @@ class DigestJobTests(unittest.TestCase):
             runtime.tick(app, sender, FakeHttp(), c, clock)
             self.assertFalse(any("Digest for" in m[2] for m in sender.sent))      # no file: nothing stale is sent
             (Path(tmp) / "tracker" / "DAILY_DIGEST.md").write_text("# T\n\nA fresh note\n", encoding="utf-8")
-            conn.execute("DELETE FROM settings WHERE key = 'last_digest_date'")
-            runtime.tick(app, sender, FakeHttp(), c, clock)
+            late = FakeClock(now.replace(hour=19, minute=0).astimezone(timezone.utc))      # the laptop was opened late
+            runtime.tick(app, sender, FakeHttp(), c, late)
             self.assertTrue(any("Digest for" in m[2] and "A fresh note" in m[2] for m in sender.sent))
+            runtime.tick(app, sender, FakeHttp(), c, late)
+            self.assertEqual(len([m for m in sender.sent if "Digest for" in m[2]]), 1)      # once a day only
 
 
 class ExamWeekCapTests(unittest.TestCase):
