@@ -127,13 +127,6 @@ def close_task(conn, approval_id: int, status: str) -> None:
         conn.commit()
 
 
-def roll_forward(conn, today: date) -> None:
-    """A draft you have not checked stays on today's list until you do or skip it."""
-    conn.execute("UPDATE tasks SET planned_date = ? WHERE source = ? AND status = 'todo' AND planned_date < ?",
-                 (today.isoformat(), SOURCE, today.isoformat()))
-    conn.commit()
-
-
 class Gmail:
     """Settings for saving into Gmail. Empty means not set up: drafts then come with a link instead."""
 
@@ -178,7 +171,6 @@ def _refresh(conn, name: str, mail: dict) -> None:
 def sync(conn, mail_folders, linkedin_folders, today: date, gmail: Optional[Gmail] = None, now=None) -> List[int]:
     """Queue every draft file not seen before. Returns the new approval numbers."""
     gmail = gmail or Gmail()
-    roll_forward(conn, today)
     known, new = _known(conn), []
     for folder in mail_folders:
         for path in sorted(Path(folder).glob("*.md")) if Path(folder).is_dir() else []:

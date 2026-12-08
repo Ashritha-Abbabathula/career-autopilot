@@ -114,6 +114,28 @@ def import_from_files(conn, plan_path, settings_path, force: bool = False) -> di
 
 
 # ---- reading the plan ----------------------------------------------------
+def left_over(conn, today: date) -> List:
+    """Unfinished tasks from past days, newest first. They stay on their day until done or skipped."""
+    return conn.execute("SELECT * FROM tasks WHERE status = 'todo' AND planned_date < ? ORDER BY planned_date DESC, id",
+                        (today.isoformat(),)).fetchall()
+
+
+def left_over_text(conn, today: date, limit: int = 12) -> str:
+    rows = left_over(conn, today)
+    if not rows:
+        return "Nothing is left over from earlier days."
+    kinds = {}
+    for r in rows:
+        name = {"dsa": "LeetCode", "gate": "GATE", "youtube": "YouTube", "college": "college"}.get(r["kind"], "other")
+        kinds[name] = kinds.get(name, 0) + 1
+    lines = [f"{len(rows)} still pending from earlier days (" + ", ".join(f"{n} {k}" for k, n in kinds.items()) + "):"]
+    lines += [f"- {date.fromisoformat(r['planned_date']).strftime('%d %b')}: {r['title']}" for r in rows[:limit]]
+    if len(rows) > limit:
+        lines.append(f"...and {len(rows) - limit} older ones.")
+    lines.append("Send 'done <words>' to tick one, or 'push <words> to today' to bring it forward.")
+    return "\n".join(lines)
+
+
 def tasks_on(conn, day: date, include_done: bool = True) -> List:
     sql = "SELECT * FROM tasks WHERE planned_date = ? AND status != 'moved'"
     if not include_done:

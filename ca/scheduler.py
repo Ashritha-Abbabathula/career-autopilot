@@ -21,10 +21,11 @@ class Job:
 
 
 JOBS = [
-    Job("rollover", 5, 0, 600),          # runs before the morning card, and silently
     Job("history_sync", 5, 30, 600),     # reads your public LeetCode and GitHub history for the calendar
     Job("tracker_sync", 6, 30, 600),     # silently keeps the tracker CSV and the database in step
     Job("morning_card", 7, 30, 240),
+    Job("deadline_alert", 8, 0, 780),    # 7, 3, 1 and 0 days before a deadline
+    Job("page_watch", 10, 0, 720),       # looks again at the pages of open applications
     Job("digest", 9, 0, 780),            # waits until 10 pm for the scout, which runs whenever the laptop is on
     Job("streak_nudge", 20, 0, 90),
     Job("checkin", 21, 0, 90),

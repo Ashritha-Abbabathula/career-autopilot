@@ -96,33 +96,21 @@ class ShowAndFocusTests(unittest.TestCase):
         self.assertIn("Focus mode off", step(app, sender, clock, "focus"))
 
 
-class RolloverTests(unittest.TestCase):
-    def test_unfinished_study_rolls_forward_once_and_can_be_undone(self):
+class NothingMovesTests(unittest.TestCase):
+    def test_unfinished_work_stays_on_its_day_and_remind_lists_it(self):
         conn = loaded()
-        yesterday = D("2026-11-18")                               # 3 LeetCode + GATE + YouTube
-        before_yesterday = planner.study_minutes(conn, yesterday)
-        today_before = planner.study_minutes(conn, D("2026-11-19"))          # 300 minutes already planned
-        moved = replan.rollover(conn, D("2026-11-19"))            # 19 Nov is a buffer day, no exam
-        self.assertIn("Moved 2 unfinished items", moved)                      # only 60 minutes of room under the 360 cap
-        self.assertEqual(planner.study_minutes(conn, D("2026-11-19")), today_before + 60)
-        self.assertEqual(planner.study_minutes(conn, yesterday), before_yesterday - 60)
-        self.assertIsNone(replan.rollover(conn, D("2026-11-19")))            # day is full: the rest stays missed
-        replan.undo_last(conn)
-        self.assertEqual(planner.study_minutes(conn, yesterday), before_yesterday)
+        today = D("2026-11-19")
+        before = planner.study_minutes(conn, D("2026-11-18"))
+        text = planner.left_over_text(conn, today)
+        self.assertIn("still pending", text)
+        self.assertEqual(planner.study_minutes(conn, D("2026-11-18")), before)
+        title = planner.left_over(conn, today)[0]["title"]
+        self.assertIn("Marked done", replan.done(conn, title.lower(), today))
 
-    def test_never_rolls_onto_an_exam_day_and_never_moves_fixed_items(self):
-        conn = loaded()
-        self.assertIsNone(replan.rollover(conn, D("2026-11-16")))            # exam day
-        conn.execute("UPDATE tasks SET movable = 0")
-        self.assertIsNone(replan.rollover(conn, D("2026-11-19")))
-
-    def test_job_runs_before_the_morning_card_in_the_same_tick(self):
-        conn = loaded()
-        app = build_app(conn, owner="555")
-        sender = FakeSender()
-        runtime.tick(app, sender, FakeHttp(), cfg(), at(19, 7, 45))
-        card = [m[2] for m in sender.sent if "Good morning" in m[2]][0]
-        self.assertIn("LeetCode 7: Problem 7", card)               # yesterday's leftover is already in today's card
+    def test_remind_is_a_command(self):
+        from ca import router
+        for text in ("remind", "reminder", "remainder", "what's pending"):
+            self.assertEqual(router.parse(text).kind, "remind", text)
 
 
 class DigestJobTests(unittest.TestCase):

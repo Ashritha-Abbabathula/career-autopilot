@@ -88,8 +88,23 @@ def _apply(conn, kind: str, ids, now: Optional[datetime], **change) -> int:
     return cur.lastrowid
 
 
+def _from_earlier(conn, query: str, day: date) -> List:
+    """An unfinished task from a past day, named closely enough. Never 'all' or a whole kind at once."""
+    q = (query or "").strip().lower()
+    words = q.split()
+    if len(words) == 2 and words[0] in KIND_WORDS and words[1].isdigit():
+        q = words[1]
+    if not q or q in KIND_WORDS or q in ("all", "everything", "all of it"):
+        return []
+    rows = conn.execute("SELECT * FROM tasks WHERE status = 'todo' AND planned_date < ? ORDER BY planned_date DESC, id",
+                        (day.isoformat(),)).fetchall()
+    pattern = rf"\b{q}\b" if q.isdigit() else re.escape(q)
+    hits = [t for t in rows if re.search(pattern, t["title"].lower())]
+    return hits[:1]
+
+
 def _need(conn, query: str, day: date) -> List:
-    rows = find_tasks(conn, query, day)
+    rows = find_tasks(conn, query, day) or _from_earlier(conn, query, day)
     if not rows:
         raise ReplanError(f"I could not find '{query}' in what is left for {day.strftime('%d %b')}. Send 'today' to see the list.")
     return rows
@@ -158,30 +173,6 @@ def free_hours(conn, hours: float, today: date, now: Optional[datetime] = None) 
     lines.append(f"Moved to tomorrow: {_names(move)}.")
     lines.append(f"Tomorrow now has {planner._fmt_minutes(planner.study_minutes(conn, tomorrow))} of study. Say 'undo' to put it back.")
     return "\n".join(lines)
-
-
-ROLLOVER_CAP_MINUTES = 360
-
-
-def rollover(conn, today: date, now: Optional[datetime] = None) -> Optional[str]:
-    """Move yesterday's unfinished study into today, up to a daily cap, never onto an exam day.
-    Anything that does not fit stays on yesterday as missed. Logged, so 'undo' reverses it."""
-    if any(planner.is_exam(e["title"]) for e in planner.events_on(conn, today)):
-        return None
-    yesterday = today - timedelta(days=1)
-    left = [t for t in planner.tasks_on(conn, yesterday, include_done=False) if t["kind"] in STUDY_KINDS and t["movable"]]
-    if not left:
-        return None
-    room = ROLLOVER_CAP_MINUTES - planner.study_minutes(conn, today)
-    move = []
-    for t in left:
-        if t["minutes"] <= room:
-            move.append(t)
-            room -= t["minutes"]
-    if not move:
-        return None
-    _apply(conn, "rollover", [t["id"] for t in move], now, planned_date=today.isoformat())
-    return f"Moved {len(move)} unfinished item{'s' if len(move) != 1 else ''} from yesterday into today."
 
 
 def last_change(conn):

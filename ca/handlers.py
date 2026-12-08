@@ -9,6 +9,7 @@ from pathlib import Path
 from . import approvals, calendar_view, contacts, dates, db, deadlines, drafts as drafts_mod, facts as facts_mod, leetcode, planner, replan, tracker
 from . import github as github_mod
 from . import gmail_drafts as gmail_mod, inbox as inbox_mod
+from . import research as research_mod
 from . import clock as clk
 from . import digest as digest_mod
 from . import scorecard as scorecard_mod
@@ -215,6 +216,39 @@ def add_found(app, now: datetime) -> list:
     return added
 
 
+def addlink(app, cmd, now: datetime) -> str:
+    """'add <link>': research the page and put it in the tracker and the Sheet."""
+    link, today_ = cmd.args["link"], local_date(app, now)
+    if not contacts.allowed(link):
+        return "I don't open that site. Send me the official page of the internship or hackathon instead."
+    info = research_mod.research(app.model, app.http, link, today_)
+    row_id, new = research_mod.add_link(app.conn, info, link, today_)
+    if not new:
+        return f"That one is already number {row_id} in your tracker."
+    sync_tracker(app)
+    lines = [f"Added as number {row_id}: {info['organisation']}, {info['role']}" + (f" ({info['kind']})" if info["kind"] else ""),
+             f"Deadline: {info['deadline'] or 'not found, check the page'}"]
+    if info["location"]:
+        lines.append(f"Where: {info['location']}")
+    if info["eligibility"]:
+        lines.append(f"Who can apply: {info['eligibility']}")
+    if not info["read"]:
+        lines.append("I could not read that page, so check the details yourself.")
+    if info["warning"]:
+        lines.append(f"Careful: {info['warning']}. I marked it SKIP.")
+    lines.append("I will watch the page and remind you before the deadline.")
+    return "\n".join(lines)
+
+
+def remind(app, cmd, now: datetime) -> str:
+    today_ = local_date(app, now)
+    due = deadlines.upcoming(app.conn, today_, days=14)
+    text = planner.left_over_text(app.conn, today_)
+    if due:
+        text += "\n\nDeadlines and follow-ups:\n" + "\n".join("- " + deadlines.label(i, today_) for i in due[:8])
+    return text
+
+
 def drafts(app, cmd, now: datetime) -> str:
     sync_drafts(app, now)
     return drafts_mod.list_text(app.conn)
@@ -311,7 +345,11 @@ def undo(app, cmd, now: datetime) -> str:
 
 
 def triage(app, cmd, now: datetime) -> str:
-    verdict = crew_mod.triage_for_command(app.model, cmd.text, local_date(app, now).isoformat())  # the normal triage unless CA_USE_CREW=1
+    text, link = cmd.text, triage_mod.URL.search(cmd.text)
+    if link and len(text) < 300:                      # a bare link says nothing: read the page behind it
+        page = drafts_mod.page_text(app.http, link.group(0))
+        text = f"{text}\n{page[:2500]}" if page else text
+    verdict = crew_mod.triage_for_command(app.model, text, local_date(app, now).isoformat())  # the normal triage unless CA_USE_CREW=1
     row_id = triage_mod.add_to_tracker(app.conn, verdict, local_date(app, now).isoformat())
     if row_id:
         sync_tracker(app)
@@ -398,5 +436,5 @@ def register_all(app) -> None:
     for kind, fn in (("calendar", calendar), ("scorecard", scorecard), ("digest", digest), ("triage", triage),
                      ("done", done), ("skip_task", skip_task), ("push", push), ("free", free), ("undo", undo),
                      ("apps", apps), ("today", today), ("week", week), ("applied", applied), ("focus", focus),
-                     ("show", show), ("day", day), ("sheet", sheet), ("drafts", drafts), ("mail", mail), ("sent", sent), ("checkmail", checkmail), ("reopen", reopen)):
+                     ("show", show), ("day", day), ("sheet", sheet), ("drafts", drafts), ("mail", mail), ("sent", sent), ("addlink", addlink), ("remind", remind), ("checkmail", checkmail), ("reopen", reopen)):
         app.register(kind, fn)

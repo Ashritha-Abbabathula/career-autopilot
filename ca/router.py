@@ -25,6 +25,9 @@ _SKIPTASK = re.compile(r"^skip\s+(?!#?\d+\b)(.+)$", re.I)
 
 _SENT = re.compile(r"^(?:sent|posted)\s+#?(\d+)$", re.I)
 _CHECKMAIL = re.compile(r"^(?:(?:check|read)\s+(?:my\s+|the\s+)?(?:mails?|e-?mails?)|(?:any\s+)?(?:new\s+)?(?:mails|replies))$", re.I)
+_REMIND = re.compile(r"^(?:remind(?:er|ers| me)?|remainder|pending|backlog|"
+                     r"what(?:'?s| is)?\s+(?:remaining|pending|overdue|left over)(?:\s+from\s+.*)?)$", re.I)
+_ADD = re.compile(r"^(?:please\s+)?(?:add|track|save)\b", re.I)
 _REOPEN = re.compile(r"^reopen\s+#?(\d+)$", re.I)
 _DRAFTS = re.compile(r"^(?:(?:show|send|give)\s+)?(?:me\s+)?(?:my\s+|the\s+|all\s+)?(?:(?:mail|email|linkedin)s?\s+)?drafts?$|^(?:my\s+)?(?:mails|emails)$", re.I)
 _MAIL = re.compile(r"^(?:(?:write|draft|make|prepare)\s+(?:me\s+)?)?(?:a\s+|an\s+|the\s+)?(?:mail|email)\s+(?:for|to|about)?\s*(.+)$", re.I)
@@ -85,6 +88,10 @@ def parse(raw: str) -> Command:
         if kind == "edit" and number is None:
             return Command("free_text", text=text)
         return Command(kind, number=number, text=rest)
+    if _ADD.match(text) and _LINK.search(text):
+        return Command("addlink", args={"link": _LINK.search(text).group(0).rstrip(".,)>")}, text=text)
+    if _REMIND.match(text.strip(" .?!")):
+        return Command("remind", text=text)
     if _CHECKMAIL.match(text.strip(" .?!")):
         return Command("checkmail", text=text)
     m = _REOPEN.match(text)

@@ -19,6 +19,8 @@ HELP = (
     "what do i have on the 10th - any day's plan\n"
     "sheet - the link to your Google Sheet, and the tracker as a file\n"
     "mail N (or mail ISRO) - write a personalised mail for that tracker row\n"
+    "add <link> - research an internship or hackathon, track it and remind you\n"
+    "remind - what is still pending from earlier days, and what is due\n"
     "drafts - mail and LinkedIn drafts waiting\n"
     "check mail - replies, interviews, deadlines and rejections ('reopen N' undoes one)\n"
     "sent N / posted N - when you have sent or posted one\n"

@@ -112,8 +112,8 @@ class SyncTests(unittest.TestCase):
         payloads = [json.loads(r["payload"]) for r in approvals.pending(conn)]
         self.assertIn("a.b@iisc.ac.in", [p.get("to") for p in payloads])
         self.assertIn("linkedin.com/feed/?shareActive=true&text=A%20post", drafts.show_text(approvals.pending(conn)[-1]))
-        drafts.roll_forward(conn, date(2026, 12, 20))
-        self.assertEqual(len(planner.tasks_on(conn, date(2026, 12, 20))), 5)
+        drafts.sync(conn, [], [], date(2026, 12, 20), now=NOW)
+        self.assertEqual(planner.tasks_on(conn, date(2026, 12, 20)), [])     # unfinished checks are not moved
 
     def test_mail_goes_into_gmail_when_set_up_and_only_once(self):
         conn, saved = fresh_db(), []

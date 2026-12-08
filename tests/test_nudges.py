@@ -20,23 +20,24 @@ def at(h, m=0, day=18):
 class SchedulerTests(unittest.TestCase):
     def test_morning_card_window(self):
         # the daily linkedin check is covered in test_mentor_linkedin; mark it done so these windows stay about the morning card
-        _d = {"linkedin_draft": "2026-11-18", "calendar_refresh": "2026-11-18", "rollover": "2026-11-18", "tracker_sync": "2026-11-18", "history_sync": "2026-11-18", "digest": "2026-11-18"}
+        _d = {"linkedin_draft": "2026-11-18", "calendar_refresh": "2026-11-18", "deadline_alert": "2026-11-18", "page_watch": "2026-11-18", "tracker_sync": "2026-11-18", "history_sync": "2026-11-18", "digest": "2026-11-18"}
         self.assertEqual(scheduler.due_jobs(at(7, 29), _d), [])
         self.assertEqual(scheduler.due_jobs(at(7, 30), _d), ["morning_card"])
         self.assertEqual(scheduler.due_jobs(at(11, 29), _d), ["morning_card"])
         self.assertEqual(scheduler.due_jobs(at(11, 30), _d), [])           # too late: laptop woke at lunchtime
 
     def test_once_per_day(self):
-        quiet = {"linkedin_draft": "2026-11-18", "calendar_refresh": "2026-11-18", "rollover": "2026-11-18", "tracker_sync": "2026-11-18", "history_sync": "2026-11-18", "digest": "2026-11-18"}
+        quiet = {"linkedin_draft": "2026-11-18", "calendar_refresh": "2026-11-18", "deadline_alert": "2026-11-18", "page_watch": "2026-11-18", "tracker_sync": "2026-11-18", "history_sync": "2026-11-18", "digest": "2026-11-18"}
         self.assertEqual(scheduler.due_jobs(at(8), dict(quiet, morning_card="2026-11-18")), [])
         self.assertEqual(scheduler.due_jobs(at(8), dict(quiet, morning_card="2026-11-17")), ["morning_card"])
 
     def test_evening_jobs_and_sunday_scorecard(self):
-        sent = {"digest": "2026-11-18", "linkedin_draft": "2026-11-18"}               # these two can run any time in the day
+        any_time = ("digest", "linkedin_draft", "deadline_alert", "page_watch")       # these can run any time in the day
+        sent = {name: "2026-11-18" for name in any_time}
         self.assertEqual(scheduler.due_jobs(at(20, 5), sent), ["streak_nudge"])
         self.assertEqual(scheduler.due_jobs(at(21, 0), dict(sent, streak_nudge="2026-11-18")), ["checkin"])
         self.assertEqual(scheduler.due_jobs(at(22, 10), dict(sent, checkin="2026-11-18")), ["streak_last_call"])
-        self.assertEqual(scheduler.due_jobs(at(18, 30, day=22), {"digest": "2026-11-22", "linkedin_draft": "2026-11-22"}), ["scorecard"])   # a Sunday
+        self.assertEqual(scheduler.due_jobs(at(18, 30, day=22), {name: "2026-11-22" for name in any_time}), ["scorecard"])   # a Sunday
         self.assertEqual(scheduler.due_jobs(at(18, 30, day=18), sent), [])                                  # a Wednesday
 
     def test_state_round_trip(self):

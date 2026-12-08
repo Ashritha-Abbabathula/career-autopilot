@@ -11,22 +11,19 @@ from pathlib import Path
 
 from . import clock as clk
 from . import handlers
-from . import calendar_view, uistate, db, digest, facts as facts_mod, replan, github, leetcode, linkedin, mentor, nudges, outbox, planner, scheduler, scorecard, sheet, telegram, tracker
+from . import calendar_view, deadlines, research, uistate, db, digest, facts as facts_mod, replan, github, leetcode, linkedin, mentor, nudges, outbox, planner, scheduler, scorecard, sheet, telegram, tracker
 from .chat import step
 
 BUILDERS = {}          # extra jobs (for example the weekly scorecard) register a text builder here
-BUILT_IN = ("history_sync", "rollover", "tracker_sync", "digest", "calendar_refresh", "mentor", "linkedin_draft",
+BUILT_IN = ("history_sync", "deadline_alert", "page_watch", "tracker_sync", "digest", "calendar_refresh", "mentor", "linkedin_draft",
             "scorecard", "morning_card", "checkin", "streak_nudge", "streak_last_call")
-QUIET_JOBS = ("history_sync", "rollover", "tracker_sync", "calendar_refresh")     # never message her
-FOCUS_ALLOWED = ("morning_card", "checkin")                      # the only messages that survive focus mode
+QUIET_JOBS = ("history_sync", "tracker_sync", "calendar_refresh")     # never message her
+FOCUS_ALLOWED = ("morning_card", "checkin", "deadline_alert")                      # the only messages that survive focus mode
 EXAM_WEEK_CAP = 5
 
 
 def build_job_text(name, conn, http, cfg, now, today, app=None):
     """Text for a due job, or None when there is nothing worth saying."""
-    if name == "rollover":
-        replan.rollover(conn, today, now)
-        return None
     if name == "history_sync":
         calendar_view.save_history(conn, leetcode.fetch_history(http, cfg.leetcode_user), github.fetch_history(http, cfg.github_user))
         return None
@@ -39,6 +36,11 @@ def build_job_text(name, conn, http, cfg, now, today, app=None):
         if not digest.is_fresh(cfg.private_dir, today):
             return None                                       # the scout has not written today's yet: send nothing stale
         return digest.build_digest(conn, cfg.private_dir, today)
+    if name == "deadline_alert":
+        return research.deadline_alerts(deadlines.upcoming(conn, today, days=8), today)
+    if name == "page_watch":
+        news = research.watch(conn, http, today)
+        return "Changes on pages you are tracking:\n" + "\n".join(f"- {n}" for n in news) if news else None
     if name == "morning_card":
         return planner.morning_card(conn, today)
     if name == "checkin":

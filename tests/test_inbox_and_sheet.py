@@ -3,9 +3,10 @@ import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from ca import db, handlers, inbox, router, sheet, tracker
+from ca import db, deadlines, handlers, inbox, research, router, sheet, tracker
 from ca.app import App
 from ca.http import FakeHttp
+from ca.llm import FakeModel
 
 TODAY = date(2026, 12, 8)
 NOW = datetime(2026, 12, 8, 15, 0, tzinfo=timezone.utc)
@@ -107,6 +108,38 @@ class FoundTests(Rows):
             self.assertEqual(tracker.add_found(self.conn, path, TODAY), ["Summer Fellowship"])
             self.assertEqual(tracker.add_found(self.conn, path, TODAY), [])
         self.assertEqual(len(tracker.list_apps(self.conn)), 2)
+
+
+
+
+class AddLinkTests(Rows):
+    PAGE = ("<h1>Robo Hack 2027</h1><p>Registrations open. The last date to apply is 20 December 2026.</p>" + "<p>details</p>" * 40)
+
+    def test_a_link_is_researched_and_tracked_once(self):
+        app = App(self.conn, "1", model=FakeModel(['{"organisation": "IIT X", "role": "Robo Hack", "deadline": "2027-01-05"}']),
+                  http=FakeHttp().add(200, self.PAGE))
+        cmd = router.parse("add https://hack.example.org/robo")
+        self.assertEqual(cmd.kind, "addlink")
+        text = handlers.addlink(app, cmd, NOW)
+        self.assertIn("Deadline: 2026-12-20", text)          # the model's date is not on the page, so the page wins
+        self.assertEqual(len(tracker.list_apps(self.conn)), 2)
+        app.http = FakeHttp().add(200, self.PAGE)
+        app.model = FakeModel(["{}"])
+        self.assertIn("already number", handlers.addlink(app, cmd, NOW))
+
+    def test_alerts_come_at_seven_three_one_and_zero_days(self):
+        tracker.update(self.conn, self.id, status="not started", decision="APPLY", date_applied="",
+                       deadline="2026-12-15 13:00 CET")
+        items = deadlines.upcoming(self.conn, TODAY, days=8)
+        self.assertIn("in 7 days", research.deadline_alerts(items, TODAY))
+        self.assertIsNone(research.deadline_alerts(items, date(2026, 12, 10)))
+
+    def test_a_page_that_closes_is_reported(self):
+        tracker.update(self.conn, self.id, status="not started", decision="APPLY", date_applied="",
+                       source_link="https://hack.example.org/robo")
+        self.assertEqual(research.watch(self.conn, FakeHttp().add(200, self.PAGE), TODAY), [])
+        closed = self.PAGE.replace("Registrations open.", "Registrations are now closed.")
+        self.assertIn("closed", research.watch(self.conn, FakeHttp().add(200, closed), TODAY)[0])
 
 
 if __name__ == "__main__":

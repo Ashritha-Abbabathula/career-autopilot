@@ -1,6 +1,7 @@
 """What is due soon: application deadlines, next actions and manual reminders, in one sorted list."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import List, Optional
@@ -20,9 +21,9 @@ class Due:
 
 
 def parse_date(value) -> Optional[date]:
-    """Dates are YYYY-MM-DD. Anything else ('unknown', 'rolling', empty) is not a date."""
+    """Dates are YYYY-MM-DD, optionally followed by a time or a note. 'unknown', 'rolling' and the like are not dates."""
     try:
-        return date.fromisoformat((value or "").strip())
+        return date.fromisoformat(re.sub(r"^(\d{4}-\d{2}-\d{2})[ T(].*", r"\1", (value or "").strip()))
     except ValueError:
         return None
 
@@ -47,7 +48,7 @@ def upcoming(conn, today: date, days: int = 14) -> List[Due]:
         if tracker.is_submitted(r) or r["decision"] == "SKIP":
             continue
         d = parse_date(r["deadline"])
-        if d and d <= horizon and r["decision"] in ("APPLY", "APPLY LATER", "MAYBE"):
+        if d and d <= horizon and r["decision"] in ("APPLY", "APPLY LATER", "MAYBE", "WATCH"):
             items.append(Due(d, f"Deadline: {r['organisation']}, {r['role_or_programme']}", "application", r["id"]))
         n = parse_date(r["next_action_date"])
         if n and n <= horizon and r["next_action"]:
