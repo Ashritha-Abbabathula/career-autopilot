@@ -94,49 +94,10 @@ class LinkedInTests(unittest.TestCase):
 class SchedulerTests(unittest.TestCase):
     def test_new_jobs_fire_on_their_days(self):
         done = {"morning_card": "2026-12-15", "checkin": "", "streak_nudge": ""}
-        self.assertIn("outreach_queue", scheduler.due_jobs(datetime(2026, 12, 15, 11, 0), done))        # a Tuesday
-        self.assertNotIn("outreach_queue", scheduler.due_jobs(datetime(2026, 12, 16, 11, 0), done))
+        self.assertNotIn("outreach_queue", scheduler.due_jobs(datetime(2026, 12, 15, 11, 0), done))     # the scout writes mails now
         self.assertIn("mentor", scheduler.due_jobs(datetime(2026, 12, 20, 19, 30), {}))                  # a Sunday
         self.assertIn("linkedin_draft", scheduler.due_jobs(datetime(2026, 12, 16, 9, 30), {}))
 
-
-class OutreachQueueTests(unittest.TestCase):
-    def targets_csv(self, tmp):
-        p = Path(tmp) / "t.csv"
-        p.write_text("id,name,institution,topic_match,evidence,official_email_source,status\n"
-                     "1,Prateek Mayank,IIT A,solar flare prediction,2023: A Paper (doi 1),https://iit.example/faculty,candidate\n"
-                     "2,Asha Rao,IIT B,embedded systems,,the faculty page,candidate\n"
-                     "3,Sam Roy,IIT C,embedded systems,,,verified\n"
-                     "4,Done Already,IIT D,embedded systems,,https://x,candidate\n", encoding="utf-8")
-        return p
-
-    def test_selection_rules(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            rows = outreach.select_targets(self.targets_csv(tmp), 5, skip_ids=["4"])
-        self.assertEqual([r["id"] for r in rows], ["1", "3"])             # no official URL and not verified: left out
-
-    def test_weekly_job_queues_drafts_once_and_tells_her(self):
-        conn = fresh()
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "facts").mkdir()
-            (root / "tracker").mkdir()
-            full = dict(OUTREACH_FACTS, person={}, projects={}, variants={})
-            (root / "facts" / "facts.json").write_text(json.dumps(full), encoding="utf-8")
-            (root / "tracker" / "outreach_targets.csv").write_text(self.targets_csv(tmp).read_text(encoding="utf-8"), encoding="utf-8")
-            cfg = load_config(env={"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_OWNER_CHAT_ID": "555", "CA_PRIVATE_DIR": str(root)}, env_file=None)
-            app = build_app(conn, owner="555")
-            sender = FakeSender()
-            clock = FakeClock(datetime(2026, 12, 15, 11, 0, tzinfo=IST).astimezone(timezone.utc))      # Tuesday
-            runtime.tick(app, sender, FakeHttp(), cfg, clock)
-            # facts fixture has no 'bs1' variant issue: both targets draft, space one first
-            queued = [r for r in approvals.pending(conn)]
-            self.assertGreaterEqual(len(queued), 1)
-            self.assertIn("professor email draft", sender.sent[-1][2])
-            first_count = len(queued)
-            clock.advance(days=7)
-            runtime.tick(app, sender, FakeHttp(), cfg, clock)
-            self.assertEqual(len(approvals.pending(conn)), first_count)                               # no duplicates next week
 
 
 if __name__ == "__main__":

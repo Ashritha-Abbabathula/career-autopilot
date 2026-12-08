@@ -11,9 +11,9 @@ import re
 from dataclasses import dataclass, fields
 from typing import Mapping, Optional
 
-SECRET_FIELDS = {"gemini_api_key", "whatsapp_token", "whatsapp_app_secret", "whatsapp_verify_token", "telegram_bot_token"}
+SECRET_FIELDS = {"gemini_api_key", "whatsapp_token", "whatsapp_app_secret", "whatsapp_verify_token", "telegram_bot_token", "gmail_app_password"}
 # Not secret, but personal: shown only as set or missing.
-PERSONAL_FIELDS = {"owner_whatsapp", "output_dir", "telegram_owner_chat_id", "leetcode_user", "github_user", "private_dir"}
+PERSONAL_FIELDS = {"owner_whatsapp", "output_dir", "telegram_owner_chat_id", "leetcode_user", "github_user", "private_dir", "gmail_address"}
 
 
 def parse_env_file(text: str) -> dict:
@@ -66,6 +66,9 @@ class Config:
     calendar_port: int = 8765
     output_dir: str = ""            # where the bot writes its files; empty means the private folder itself
     notes_autopull: bool = False     # on a server: pull the notes repo every hour
+
+    gmail_address: str = ""          # where mail drafts are saved (optional)
+    gmail_app_password: str = ""
 
     def redacted(self) -> dict:
         """Settings safe to log: secrets become 'set' or 'missing', nothing partial."""
@@ -122,4 +125,6 @@ def load_config(env: Optional[Mapping[str, str]] = None, env_file: Optional[str]
         calendar_port=_int(values, "CALENDAR_PORT", defaults.calendar_port),
         output_dir=values.get("CA_OUTPUT_DIR", "").strip(),
         notes_autopull=values.get("NOTES_AUTOPULL", "").strip().lower() in ("1", "true", "yes"),
+        gmail_address=values.get("GMAIL_ADDRESS", "").strip(),
+        gmail_app_password=values.get("GMAIL_APP_PASSWORD", "").strip(),
     )

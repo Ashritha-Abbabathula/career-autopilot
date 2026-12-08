@@ -1,10 +1,11 @@
 """Command handlers that are registered on the App. Each takes (app, command, now) and returns text."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import approvals, calendar_view, db, deadlines, leetcode, planner, replan, tracker
+from . import approvals, calendar_view, dates, db, deadlines, drafts as drafts_mod, facts as facts_mod, leetcode, planner, replan, tracker
 from . import github as github_mod
 from . import clock as clk
 from . import digest as digest_mod
@@ -48,6 +49,85 @@ def today(app, cmd, now: datetime) -> str:
 
 def week(app, cmd, now: datetime) -> str:
     return planner.week_text(app.conn, local_date(app, now))
+
+
+def day(app, cmd, now: datetime) -> str:
+    today_ = local_date(app, now)
+    wanted = dates.find_day(cmd.args.get("text") or cmd.args.get("day", ""), today_)
+    if wanted is None:
+        return "Which day? Try 'what do i have on 12 dec' or 'friday'."
+    return planner.day_text(app.conn, wanted, today_)
+
+
+def sheet(app, cmd, now: datetime) -> str:
+    """The Google Sheet link, plus the tracker itself as a file (the Sheet is refreshed by the scout)."""
+    if not app.private_dir:
+        return "I don't know where your tracker is (CA_PRIVATE_DIR is not set)."
+    sync_tracker(app)
+    csv_path = next((p for p in (tracker_out(app), tracker_csv(app)) if p and p.is_file()), None)
+    if csv_path:
+        app.attachments.append(("applications.csv", csv_path.read_bytes(), "Your tracker as of now."))
+    id_file = Path(app.private_dir) / "tracker" / "SHEET_ID.txt"
+    if not id_file.is_file():
+        return "No Google Sheet is linked yet. Here is the tracker as a file."
+    return (f"Your Google Sheet:\nhttps://docs.google.com/spreadsheets/d/{id_file.read_text(encoding='utf-8').strip()}/edit\n\n"
+            "The morning scout updates the Sheet, so the attached file is the newest copy.")
+
+
+def draft_folders(app):
+    mail = [Path(app.private_dir) / "tracker" / "outreach_drafts", Path(app.output_dir) / "tracker" / "outreach_drafts"]
+    return mail, [Path(app.output_dir) / "linkedin" / "drafts"]
+
+
+def sync_drafts(app, now: datetime) -> list:
+    if not app.private_dir:
+        return []
+    mail, posts = draft_folders(app)
+    return drafts_mod.sync(app.conn, mail, posts, local_date(app, now), app.gmail, now=now)
+
+
+def drafts(app, cmd, now: datetime) -> str:
+    sync_drafts(app, now)
+    return drafts_mod.list_text(app.conn)
+
+
+def _find_row(app, what: str):
+    rows = tracker.list_apps(app.conn)
+    first = what.split(" ")[0].lstrip("#")
+    exact = [r for r in rows if str(r["id"]) == first]
+    return exact or [r for r in rows if what.lower() in (r["organisation"] + " " + r["role_or_programme"]).lower()]
+
+
+def mail(app, cmd, now: datetime) -> str:
+    """'mail 3' or 'mail ISRO': write a personalised draft for that tracker row."""
+    what = cmd.args["what"]
+    hits = _find_row(app, what)
+    if not hits:
+        return f"'{what}' is not in your tracker. Paste the link first and I will add it, or send 'apps' for the numbers."
+    if len(hits) > 1:
+        return "More than one match: " + "; ".join(f"{r['id']}. {r['organisation']}" for r in hits[:5]) + ". Say 'mail N'."
+    try:
+        data = facts_mod.load(Path(app.private_dir) / "facts" / "facts.json")
+        path = drafts_mod.compose(app.model, app.http, hits[0], data, Path(app.output_dir) / "tracker" / "outreach_drafts",
+                                  local_date(app, now))
+    except (ValueError, OSError) as exc:
+        return f"I could not write that mail: {exc}"
+    sync_drafts(app, now)
+    for row in approvals.pending(app.conn):
+        if json.loads(row["payload"]).get("target_id") == path.name:
+            return drafts_mod.show_text(row)
+    return "I already wrote that one today. Send 'drafts' to see it."
+
+
+def sent(app, cmd, now: datetime) -> str:
+    row = approvals.get(app.conn, cmd.number)
+    if row is None or row["kind"] not in ("email_draft", "linkedin_post"):
+        return f"There is no draft {cmd.number}. Send 'drafts' to see them."
+    if row["status"] != "pending":
+        return f"Draft {cmd.number} is already closed."
+    db.decide_approval(app.conn, cmd.number, "approved", now=now)
+    drafts_mod.close_task(app.conn, cmd.number, "done")
+    return f"Recorded: {row['summary']}. The task is ticked."
 
 
 def _guard(fn):
@@ -176,8 +256,9 @@ def show(app, cmd, now: datetime) -> str:
     row = approvals.get(app.conn, cmd.number)
     if row is None:
         return f"There is no item {cmd.number}."
-    import json
     payload = json.loads(row["payload"])
+    if row["kind"] in ("email_draft", "linkedin_post") and "title" in payload:
+        return drafts_mod.show_text(row)
     if row["kind"] == "email_draft":
         body = payload.get("edited_text") or payload.get("body", "")
         return f"Item {row['id']} ({row['status']}), {payload.get('subject', '')}\n{payload.get('to_note', '')}\n\n{body}"
@@ -188,5 +269,5 @@ def register_all(app) -> None:
     for kind, fn in (("calendar", calendar), ("scorecard", scorecard), ("digest", digest), ("triage", triage),
                      ("done", done), ("skip_task", skip_task), ("push", push), ("free", free), ("undo", undo),
                      ("apps", apps), ("today", today), ("week", week), ("applied", applied), ("focus", focus),
-                     ("show", show)):
+                     ("show", show), ("day", day), ("sheet", sheet), ("drafts", drafts), ("mail", mail), ("sent", sent)):
         app.register(kind, fn)

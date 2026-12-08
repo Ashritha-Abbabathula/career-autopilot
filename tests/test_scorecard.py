@@ -74,6 +74,7 @@ class SundayJobTests(unittest.TestCase):
         cfg = load_config(env={"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_OWNER_CHAT_ID": "555", "LEETCODE_USER": "someone",
                                "CA_PRIVATE_DIR": "does/not/exist"}, env_file=None)
         clock = FakeClock(datetime(2026, 11, 22, 18, 30, tzinfo=IST).astimezone(timezone.utc))      # a Sunday
+        db.set_setting(conn, "last_linkedin_draft_date", "2026-11-22")
         handled = runtime.tick(app, sender, FakeHttp().add(200, lc_reply(total=120)), cfg, clock)
         self.assertEqual(handled, ["scorecard"])
         self.assertIn("LeetCode solved: 120", sender.sent[0][2])

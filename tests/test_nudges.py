@@ -32,11 +32,11 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(scheduler.due_jobs(at(8), dict(quiet, morning_card="2026-11-17")), ["morning_card"])
 
     def test_evening_jobs_and_sunday_scorecard(self):
-        sent = {"digest": "2026-11-18"}                                               # it waits all day for the scout
+        sent = {"digest": "2026-11-18", "linkedin_draft": "2026-11-18"}               # these two can run any time in the day
         self.assertEqual(scheduler.due_jobs(at(20, 5), sent), ["streak_nudge"])
         self.assertEqual(scheduler.due_jobs(at(21, 0), dict(sent, streak_nudge="2026-11-18")), ["checkin"])
         self.assertEqual(scheduler.due_jobs(at(22, 10), dict(sent, checkin="2026-11-18")), ["streak_last_call"])
-        self.assertEqual(scheduler.due_jobs(at(18, 30, day=22), {"digest": "2026-11-22"}), ["scorecard"])   # a Sunday
+        self.assertEqual(scheduler.due_jobs(at(18, 30, day=22), {"digest": "2026-11-22", "linkedin_draft": "2026-11-22"}), ["scorecard"])   # a Sunday
         self.assertEqual(scheduler.due_jobs(at(18, 30, day=18), sent), [])                                  # a Wednesday
 
     def test_state_round_trip(self):

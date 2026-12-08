@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Callable, Dict, Optional
 
-from . import approvals, db, intents, outbox, planner, uistate
+from . import approvals, db, drafts, intents, outbox, planner, uistate
 from .approvals import ApprovalError, Executors
 from .llm import NoModel
 from .router import Command, parse
@@ -16,6 +16,11 @@ from .router import Command, parse
 HELP = (
     "I can do these:\n"
     "today / week - your plan\n"
+    "what do i have on the 10th - any day's plan\n"
+    "sheet - the link to your Google Sheet, and the tracker as a file\n"
+    "mail N (or mail ISRO) - write a personalised mail for that tracker row\n"
+    "drafts - mail and LinkedIn drafts waiting\n"
+    "sent N / posted N - when you have sent or posted one\n"
     "done <task> / skip <task> - tick or drop something from today\n"
     "push <task> to <day> - move it (tomorrow, saturday, a date)\n"
     "3 hours - I only have this much time today\n"
@@ -50,6 +55,7 @@ class App:
         self.github_user = github_user
         self.model = model or NoModel()
         self.executors = executors or Executors()
+        self.gmail = drafts.Gmail()             # set up by run.py when Gmail details are in .env
         self.handlers: Dict[str, Handler] = {}
 
     def register(self, kind: str, fn: Handler) -> None:
@@ -116,6 +122,7 @@ class App:
             return approvals.approve(self.conn, n, self.executors, now=now) or f"Done: item {n}."
         if cmd.kind == "skip":
             approvals.reject(self.conn, n, now=now)
+            drafts.close_task(self.conn, n, "skipped")
             return f"Skipped item {n}."
         if cmd.kind == "later":
             approvals.later(self.conn, n)

@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 
-MENU_WORDS = {"today", "week", "apps", "inbox", "pause", "resume", "undo", "help", "focus", "digest", "scorecard", "calendar"}
+from .dates import find_day
+
+MENU_WORDS = {"today", "week", "apps", "inbox", "pause", "resume", "undo", "help", "focus", "digest", "scorecard", "calendar", "drafts", "sheet"}
 _REPLY = re.compile(r"^(yes|y|ok|approve|skip|no|later|edit)\b\s*#?(\d+)?\s*(.*)$", re.I)
 _PUSH = re.compile(r"^push\s+(.+?)\s+(?:to|until|till)\s+(.+)$", re.I)
 _FREE = re.compile(r"^(?:i\s+(?:only\s+)?have\s+|only\s+|free\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b(?:\s+(?:free|left|today))*$", re.I)
@@ -19,6 +22,23 @@ _TRIAGE = re.compile(r"^(?:triage|check|look at)\s+(.+)$", re.I | re.S)
 _LINK = re.compile(r"https?://\S+", re.I)
 _POSTING = re.compile(r"\b(?:internship|interns?|fellowship|hackathon|scholarship|stipend|apply by|applications? (?:open|close))\b", re.I)
 _SKIPTASK = re.compile(r"^skip\s+(?!#?\d+\b)(.+)$", re.I)
+
+_SENT = re.compile(r"^(?:sent|posted)\s+#?(\d+)$", re.I)
+_DRAFTS = re.compile(r"^(?:(?:show|send|give)\s+)?(?:me\s+)?(?:my\s+|the\s+|all\s+)?(?:(?:mail|email|linkedin)s?\s+)?drafts?$|^(?:my\s+)?(?:mails|emails)$", re.I)
+_MAIL = re.compile(r"^(?:(?:write|draft|make|prepare)\s+(?:me\s+)?)?(?:a\s+|an\s+|the\s+)?(?:mail|email)\s+(?:for|to|about)?\s*(.+)$", re.I)
+_SHEET = re.compile(r"\b(?:sheet|spreadsheet)\b", re.I)
+_ASKS = re.compile(r"\b(?:what|whats|what's|show|plan|schedule|work|tasks?|to ?do|do i have|have i|anything|busy)\b", re.I)
+_CHANGES = re.compile(r"\b(?:push|move|shift|done|skip|mark|add|remind|only|free|hours?|finished|completed|cancel|applied)\b", re.I)
+_WEEK = re.compile(r"\b(?:this|the|next) week\b", re.I)
+
+
+def _asks_about_a_day(text: str):
+    """'what do i have on the 10th', '12 dec', 'friday': a question about one day, not a change to it."""
+    if len(text) > 80 or _CHANGES.search(text):
+        return False
+    if find_day(text, date(2026, 1, 15)) is None:
+        return False
+    return bool(_ASKS.search(text)) or len(text.split()) <= 3
 
 
 @dataclass(frozen=True)
@@ -63,6 +83,20 @@ def parse(raw: str) -> Command:
         if kind == "edit" and number is None:
             return Command("free_text", text=text)
         return Command(kind, number=number, text=rest)
+    m = _SENT.match(text)
+    if m:
+        return Command("sent", number=int(m.group(1)), text=text)
+    if _DRAFTS.match(word):
+        return Command("drafts", text=text)
+    m = _MAIL.match(text)
+    if m and len(text) <= 80:
+        return Command("mail", args={"what": m.group(1).strip(" .?")}, text=text)
+    if _SHEET.search(text) and len(text) <= 90 and not _LINK.search(text):
+        return Command("sheet", text=text)
+    if _asks_about_a_day(text):
+        return Command("day", args={"text": text}, text=text)
+    if _ASKS.search(text) and _WEEK.search(text) and len(text) <= 80 and not _CHANGES.search(text):
+        return Command("week", text=text)
     m = _TRIAGE.match(text)
     if m and (_LINK.search(m.group(1)) or len(m.group(1)) > 80):
         return Command("triage", text=m.group(1).strip())

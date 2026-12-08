@@ -66,6 +66,8 @@ Built with Claude's help as a learning project. Plain-English study notes live i
 2. Message @userinfobot, copy your numeric id into `.env` as `TELEGRAM_OWNER_CHAT_ID`. Press Start in your new bot.
 3. `python -m ca.check_env` shows what is still missing (never the values).
 4. `powershell -File scripts/start_bot.ps1` starts the bot. No public address, tunnel or webhook is needed: it polls Telegram. On Windows, `scripts/install_autostart.ps1` also starts it at sign-in and restarts it if it stops; only one copy can run at a time.
+Mail drafts: with `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` set, the bot saves each draft into Gmail's Drafts folder and adds a "check and send" task; without them it sends a link that opens the mail pre-filled. LinkedIn has no drafts API, so posts come with a link that opens LinkedIn's composer pre-filled. Nothing is sent or posted by the bot.
+
 5. Without a Gemini key it still answers every fixed command (`today`, `week`, `apps`, `done`, `push`, `undo`, `pause`...). With a key, free text is interpreted too.
 6. Try it without Telegram first: `python -m ca.chat`.
 

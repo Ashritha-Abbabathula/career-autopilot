@@ -23,6 +23,9 @@ ACTIONS = {
     "free_hours": ("free", ("hours",)),
     "show_today": ("today", ()),
     "show_week": ("week", ()),
+    "show_day": ("day", ("day",)),
+    "show_sheet": ("sheet", ()),
+    "show_drafts": ("drafts", ()),
     "show_apps": ("apps", ()),
     "show_inbox": ("inbox", ()),
     "none": ("free_text", ()),
@@ -33,6 +36,7 @@ Reply with ONE JSON object and nothing else:
 {{"action": one of {actions}, "args": {{...}}, "confidence": number 0 to 1, "question": "a short question if unsure, else empty"}}
 Arguments: done and skip need "task" (words from the task title, or leetcode, gate, youtube, all);
 push needs "task" and "to" (tomorrow, a weekday name, or YYYY-MM-DD); free_hours needs "hours" (a number).
+show_day needs "day" as YYYY-MM-DD: use it for questions about any day other than today.
 Use "none" when the message is not a request for one of these. Never invent tasks.
 Today is {today}. Today's tasks still to do:
 {tasks}

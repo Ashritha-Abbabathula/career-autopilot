@@ -13,7 +13,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from . import calendar_server, db, handlers, outreach
+from . import calendar_server, db, drafts, handlers, outreach
 from .app import App
 from .approvals import Executors
 from .clock import SystemClock
@@ -68,6 +68,8 @@ def main() -> int:
               leetcode_user=cfg.leetcode_user, github_user=cfg.github_user,
               executors=Executors(run={"email_draft": outreach.make_executor(Path(cfg.output_dir or cfg.private_dir) / "tracker" / "outreach_drafts", date.today)}))
     handlers.register_all(app)
+    resumes = sorted((Path(cfg.private_dir) / "resume_final").glob("*Resume.pdf"))
+    app.gmail = drafts.Gmail(cfg.gmail_address, cfg.gmail_app_password, str(resumes[0]) if resumes else "")
     sender = TelegramSender(http, cfg.telegram_bot_token, cfg.telegram_owner_chat_id)
     if cfg.calendar_port:
         try:
