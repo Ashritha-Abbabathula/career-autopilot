@@ -96,7 +96,7 @@ def tick(app, sender, http, cfg, clock) -> list:
         handled.append(name)
     queue_new_drafts(app, now)
     read_new_mail(app, now)
-    update_sheet(app, http)
+    update_sheet(app, http, now)
     cap = cfg.daily_proactive_cap
     if local.date() <= mentor.EXAMS_END:
         cap = min(cap, EXAM_WEEK_CAP)                             # exam mode: about five a day at most
@@ -144,7 +144,12 @@ def read_new_mail(app, now) -> None:
         outbox.enqueue(app.conn, app.owner, "From your mail:\n" + "\n".join(lines), "proactive", now=now)
 
 
-def update_sheet(app, http) -> None:
+def update_sheet(app, http, now) -> None:
+    """At most once a minute, so a Sheet that refuses is not asked again on every loop."""
+    last = db.get_setting(app.conn, "last_sheet_try", "")
+    if not app.sheet_url or (last and (now - datetime.fromisoformat(last)).total_seconds() < 60):
+        return
+    db.set_setting(app.conn, "last_sheet_try", now.isoformat())
     try:
         sheet.push(app.conn, http, app.sheet_url)
     except Exception as exc:
