@@ -1,3 +1,4 @@
+/** @OnlyCurrentDoc */
 // Paste into your Google Sheet: Extensions > Apps Script. Then Deploy > New deployment > Web app,
 // "Execute as: Me", "Who has access: Anyone". Put the web app URL in .env as SHEET_WEBHOOK_URL.
 // The URL is a secret: whoever has it can write to the Applications tab. It cannot read anything.
