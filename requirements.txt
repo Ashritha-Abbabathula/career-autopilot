@@ -1,6 +1,4 @@
-# Slice CA-1 uses only the Python standard library.
-# Later slices will add (each with a note in DECISIONS.md when added):
-#   fastapi, uvicorn   (WhatsApp webhook)
-#   httpx              (Gemini and WhatsApp HTTP calls)
-#   openpyxl           (Excel export)
-#   pyyaml             (facts file)
+# The bot uses only the Python standard library (Python 3.12).
+# Optional:
+#   crewai[google-genai]   only for the triage experiment (CA_USE_CREW=1)
+#   reportlab              only for building resume PDFs
