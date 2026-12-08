@@ -70,6 +70,8 @@ Built with Claude's help as a learning project. Plain-English study notes live i
 
 Reading mail: with the same Gmail settings the bot reads the inbox every 15 minutes, read-only and by plain rules (no mail goes to a model). A rejection marks the application rejected, interviews and deadlines become tasks, and `undo` or `reopen <name>` reverses a wrong rejection. With `SHEET_WEBHOOK_URL` set (see `docs/sheet_script.gs`), the Google Sheet is updated and rejected rows are struck through. The nightly check-in shows LeetCode, GitHub and the Sheet link.
 
+Study plan in a Google Sheet: with `SCHEDULE_WEBHOOK_URL` set (see `docs/schedule_script.gs`), the plan is read from the Sheet's `Tasks` tab and the bot writes ticks, moved dates and skips back to it. Edits made in the Sheet win. No calendar page is made then.
+
 Mail drafts: with `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` set, the bot saves each draft into Gmail's Drafts folder and adds a "check and send" task; without them it sends a link that opens the mail pre-filled. LinkedIn has no drafts API, so posts come with a link that opens LinkedIn's composer pre-filled. Nothing is sent or posted by the bot. When an application needs an email (the row says so, or the official page asks for a CV by mail) the bot writes it without being asked. With `RESUME_PYTHON` set, it also builds a resume for that mail using the private `resume_final/build_resume.py` and attaches it.
 
 5. Without a Gemini key it still answers every fixed command (`today`, `week`, `apps`, `done`, `push`, `undo`, `pause`...). With a key, free text is interpreted too.

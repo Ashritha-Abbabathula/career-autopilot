@@ -36,7 +36,7 @@ HELP_GROUPS = [
                           ("reopen 1", "a rejection I got wrong")]),
     ("💾 Backups", [("backup", "save a copy now"), ("backups", "the saved copies"), ("restore 1", "go back to a copy")]),
     ("⚙️ Settings", [("status", "is everything working?"), ("focus", "exam mode: only the important messages"),
-                     ("pause", "stop messaging me"), ("resume", "start again"), ("calendar", "your calendar page"),
+                     ("pause", "stop messaging me"), ("resume", "start again"), ("calendar", "your plan"),
                      ("scorecard", "how the week went")]),
 ]
 

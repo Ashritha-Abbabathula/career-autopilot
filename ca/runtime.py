@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import clock as clk
 from . import handlers
-from . import backup, calendar_view, deadlines, research, uistate, db, digest, facts as facts_mod, github, health, journal, leetcode, linkedin, mentor, nudges, outbox, planner, replan, scheduler, scorecard, sheet, telegram, tracker, ui
+from . import backup, calendar_view, deadlines, research, schedule, uistate, db, digest, facts as facts_mod, github, health, journal, leetcode, linkedin, mentor, nudges, outbox, planner, replan, scheduler, scorecard, sheet, telegram, tracker, ui
 from .chat import step
 
 BUILDERS = {}          # extra jobs (for example the weekly scorecard) register a text builder here
@@ -54,6 +54,8 @@ def build_job_text(name, conn, http, cfg, now, today, app=None):
         lc = leetcode.fetch_stats(http, cfg.leetcode_user, now)
         return scorecard.build(conn, today, lc.solved_total if lc else None, scorecard.outreach_sent(Path(cfg.private_dir)))
     if name == "calendar_refresh":
+        if app is not None and app.schedule_url:
+            return None                                   # the Sheet is the calendar
         calendar_view.write(conn, Path(cfg.output_dir or cfg.private_dir) / "calendar" / "live_calendar.html", today,
                             private_dir=cfg.private_dir)
         return None                                       # silent: just keep the page fresh
@@ -106,6 +108,12 @@ def tick(app, sender, http, cfg, clock) -> list:
     """Queue every due job, then let the outbox send what the rules allow. Returns the job names handled."""
     now = clock.now()
     local = clk.local_now(clock, cfg.timezone)
+    if app.schedule_url:
+        schedule.refresh(app, now, 300)
+        if db.get_setting(app.conn, "schedule_try", "") == now.isoformat():     # it was just tried
+            fault = health.report(app.conn, "schedule", db.get_setting(app.conn, "schedule_failed", "") != "1")
+            if fault:
+                outbox.enqueue(app.conn, app.owner, fault, "proactive", now=now)
     uistate.sync_tasks_from_state(app.conn)
     handled = []
     focus = db.focus_active(app.conn, now)
@@ -244,6 +252,7 @@ def handle_tap(app, sender, cfg, clock, tap) -> None:
         return
     now = clock.now()
     today = handlers.local_date(app, now)
+    schedule.refresh(app, now)
     uistate.sync_tasks_from_state(app.conn)
     try:
         if parts[0] == "#tick":
@@ -274,6 +283,7 @@ def handle_tap(app, sender, cfg, clock, tap) -> None:
     if parts[0] == "#tick":
         buttons = buttons + [[("↩️ Undo", f"#untick {view} {arg} {replan.last_change(app.conn)['id']}")]]
     sender.answer_tap(tap.callback_id, note)
+    schedule.refresh(app, now, 0)                         # write the tick to the Sheet
     try:
         sender.edit_text(tap.message_id, text, buttons)
     except telegram.TelegramError as exc:                 # too old to edit: the tick is saved all the same
@@ -316,7 +326,10 @@ def bootstrap(app, cfg) -> list:
         if n:
             notes.append(f"calendar state loaded from the notes repo ({n} items)")
     original = private / "calendar" / "original_schedule.json"
-    if original.is_file() and db.get_setting(app.conn, "plan_origin") != "original":
+    from_sheet = bool(app.schedule_url) or db.get_setting(app.conn, "plan_origin") == "sheet"
+    if from_sheet:
+        plan = Path("/nonexistent")                     # the plan comes from the Sheet, not from files
+    elif original.is_file() and db.get_setting(app.conn, "plan_origin") != "original":
         import json as _json
         items = _json.loads(settings.read_text(encoding="utf-8")).get("items", []) if settings.is_file() else []
         counts = planner.import_original(app.conn, _json.loads(original.read_text(encoding="utf-8")), items)

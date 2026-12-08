@@ -11,6 +11,8 @@ import json
 import re
 from typing import Dict, Iterable, Optional
 
+from . import db
+
 KEY = re.compile(r"^[A-Za-z0-9_.:\-]{1,80}$")
 MAX_VALUE = 3_000_000                 # a day photo is a few hundred KB; this stops runaway posts
 
@@ -67,6 +69,8 @@ def _task_key(meta: str) -> str:
 
 def sync_tasks_from_state(conn) -> int:
     """Make study tasks agree with the page's ticks. Returns how many tasks changed."""
+    if db.get_setting(conn, "plan_origin") == "sheet":
+        return 0                       # the Google Sheet holds the ticks now; the page must not undo them
     done = done_map(conn)
     changed = 0
     for t in conn.execute("SELECT id, status, meta FROM tasks WHERE source = 'plan' AND meta != ''").fetchall():

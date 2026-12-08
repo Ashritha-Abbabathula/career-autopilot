@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import approvals, backup as backup_mod, calendar_view, contacts, dates, db, deadlines, drafts as drafts_mod, facts as facts_mod, health, journal, leetcode, planner, replan, tracker, ui
+from . import approvals, backup as backup_mod, calendar_view, contacts, dates, db, deadlines, drafts as drafts_mod, facts as facts_mod, health, journal, leetcode, planner, replan, schedule, tracker, ui
 from . import github as github_mod
 from . import gmail_drafts as gmail_mod, inbox as inbox_mod
 from . import research as research_mod
@@ -583,6 +583,10 @@ def scorecard(app, cmd, now: datetime) -> str:
 
 
 def calendar(app, cmd, now: datetime) -> str:
+    if app.schedule_url:
+        url = schedule.link(app.conn)
+        where = f"Your plan sheet:\n{url}" if url else "I have not been able to read your plan sheet yet. Send `status`."
+        return f"🗓 {where}\n\n" + planner.week_text(app.conn, local_date(app, now))
     if not app.private_dir:
         return "🗓 I don't know where to save the calendar yet. The setup needs your notes folder."
     if app.http:                                                  # refresh the past-activity days first

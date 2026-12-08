@@ -77,8 +77,9 @@ def main() -> int:
     if app.gmail.ready:
         app.fetch_mail = lambda after, today: inbox.fetch(cfg.gmail_address, cfg.gmail_app_password, after, today)
     app.sheet_url = cfg.sheet_webhook_url
+    app.schedule_url = cfg.schedule_webhook_url
     sender = TelegramSender(http, cfg.telegram_bot_token, cfg.telegram_owner_chat_id)
-    if cfg.calendar_port:
+    if cfg.calendar_port and not app.schedule_url:
         try:
             calendar_server.start(cfg.db_path, cfg.timezone, cfg.calendar_port, cfg.private_dir)
             print(f"Calendar page: http://localhost:{cfg.calendar_port}/ (this computer only)")

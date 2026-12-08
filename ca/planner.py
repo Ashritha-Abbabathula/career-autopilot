@@ -20,8 +20,8 @@ from typing import List, Optional
 from . import approvals, db, deadlines, ui
 
 MINUTES = {"dsa": 30, "youtube": 120, "gate": 60}
-ORDER = {"college": 0, "dsa": 1, "gate": 2, "youtube": 3, "touch": 4, "ok": 5, "info": 6}
-LABEL = {"college": "College", "dsa": "LeetCode", "gate": "GATE", "youtube": "YouTube",
+ORDER = {"college": 0, "dsa": 1, "gate": 2, "youtube": 3, "misc": 3.5, "touch": 4, "ok": 5, "info": 6}
+LABEL = {"college": "College", "dsa": "LeetCode", "gate": "GATE", "youtube": "YouTube", "misc": "Misc",
          "touch": "Only you can do", "ok": "Needs your yes", "info": "Good to know"}
 EXAM_WORDS = ("fat", "exam", "test")
 

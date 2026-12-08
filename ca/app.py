@@ -9,7 +9,7 @@ import difflib
 from datetime import datetime
 from typing import Callable, Dict, Optional
 
-from . import approvals, db, drafts, intents, journal, outbox, planner, uistate, ui
+from . import approvals, db, drafts, intents, journal, outbox, planner, schedule, uistate, ui
 from .approvals import ApprovalError, Executors
 from .llm import NoModel
 from .router import Command, parse
@@ -40,6 +40,7 @@ class App:
         self.gmail = drafts.Gmail()             # set up by run.py when Gmail details are in .env
         self.fetch_mail = None                  # (after_uid, today) -> new mail; set up by run.py
         self.sheet_url = ""                     # the Sheet's own script; set up by run.py
+        self.schedule_url = ""                  # the study plan Sheet's script; set up by run.py
         self.handlers: Dict[str, Handler] = {}
 
     def register(self, kind: str, fn: Handler) -> None:
@@ -48,10 +49,14 @@ class App:
     # ---- entry point -------------------------------------------------
     def handle(self, raw: str, now: datetime, channel: str = "chat") -> str:
         """Log the message, work out the reply, queue it, and return its text."""
-        uistate.sync_tasks_from_state(self.conn)               # ticks made on the calendar page count
+        schedule.refresh(self, now)                            # ticks made in the Sheet count
+        uistate.sync_tasks_from_state(self.conn)               # or on the calendar page, without a Sheet
         db.add_message(self.conn, "in", raw or "", channel=channel, now=now)
         self.buttons = []
+        before = self._change_mark()
         reply = self._reply(parse(raw), now)
+        if self._change_mark() != before:                      # a new change, or one taken back
+            schedule.refresh(self, now, 0)                     # write the change to the Sheet at once
         outbox.enqueue(self.conn, self.owner, reply, "reply", now=now, buttons=self.buttons)
         return reply
 
@@ -64,6 +69,9 @@ class App:
         if self._last_entry() != before:
             self.buttons = self.buttons + [[("↩️ Undo", f"#undo {self._last_entry()}")]]
         return reply
+
+    def _change_mark(self):
+        return tuple(self.conn.execute("SELECT MAX(id), SUM(undone) FROM plan_changes").fetchone())
 
     def _last_entry(self):
         return self.conn.execute("SELECT MAX(id) FROM plan_changes").fetchone()[0]

@@ -11,6 +11,7 @@ from . import backup, clock as clk, db
 FAULTS = {
     "mail": (3, "I can't read your Gmail. Check the internet; if it carries on, make a new Gmail app password."),
     "sheet": (3, "Your Google Sheet is not accepting updates. In the Sheet: Extensions, Apps Script, Deploy again."),
+    "schedule": (3, "I can't read your Schedule sheet. In the Sheet: Extensions, Apps Script, Deploy again."),
     "scout": (1, "The scout has not run for 2 days. Keep the laptop on with the Claude app open."),
     "backup": (1, "I could not save today's backup. Check that the disk has space and OneDrive is running."),
 }
@@ -65,6 +66,12 @@ def status_text(app, today: date) -> str:
         line(False, "Google Sheet", FAULTS["sheet"][1])
     else:
         line(True, "Google Sheet", "up to date")
+    if app.schedule_url:
+        if _broken(conn, "schedule") or db.get_setting(conn, "schedule_failed", "") == "1":
+            line(False, "Schedule sheet", FAULTS["schedule"][1])
+        else:
+            line(db.get_setting(conn, "plan_origin") == "sheet", "Schedule sheet",
+                 "in step" if db.get_setting(conn, "plan_origin") == "sheet" else "not read yet")
     seen = scout_day(app.private_dir)
     if seen is None:
         line(False, "Scout", "has not run yet")
