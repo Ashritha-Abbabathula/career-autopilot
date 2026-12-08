@@ -112,6 +112,7 @@ def queue_new_drafts(app, now) -> None:
         return
     db.set_setting(app.conn, "last_draft_check", now.isoformat())
     try:
+        stuck = handlers.write_due_mails(app, now)
         new = handlers.sync_drafts(app, now)
     except Exception as exc:                                  # a bad file must not stop the bot
         print(f"warning: drafts check failed ({type(exc).__name__})", file=sys.stderr)
@@ -119,6 +120,9 @@ def queue_new_drafts(app, now) -> None:
     if new and not db.focus_active(app.conn, now):
         outbox.enqueue(app.conn, app.owner, f"{len(new)} draft{'s' if len(new) != 1 else ''} to check. I added "
                        "'check and send' tasks to your plan. Send 'drafts' to see them.", "proactive", now=now)
+    if stuck and not db.focus_active(app.conn, now):
+        outbox.enqueue(app.conn, app.owner, f"{', '.join(stuck)} needs a mail but publishes no address. "
+                       "Find it on their official page, then send 'mail <name>'.", "proactive", now=now)
 
 
 def send_attachments(app, sender) -> None:

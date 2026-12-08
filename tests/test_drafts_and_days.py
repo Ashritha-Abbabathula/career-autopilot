@@ -1,5 +1,6 @@
 import json
 import tempfile
+import types
 import unittest
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -157,6 +158,66 @@ class ComposeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             drafts.compose(model, FakeHttp(), dict(self.row, match_note="SECRET NOTE"), self.data, tmp, TODAY)
         self.assertNotIn("SECRET NOTE", model.prompts[0])
+
+
+
+
+class ReadyToSendTests(unittest.TestCase):
+    ROW = {"id": 7, "organisation": "Acme Robotics", "role_or_programme": "Robotics intern", "location": "Bengaluru",
+           "source_link": "https://acme.example.in/careers", "contact": "", "method": "", "decision": "APPLY",
+           "date_applied": "", "status": "not started", "deadline": "unknown", "match_note": ""}
+
+    def test_a_page_that_asks_for_a_cv_by_mail_needs_one(self):
+        http = FakeHttp().add(200, "<p>Send your CV to careers@acme.example.in</p>")
+        self.assertTrue(drafts.wants_mail(self.ROW, http, TODAY))
+
+    def test_portal_applications_and_closed_ones_do_not(self):
+        self.assertFalse(drafts.wants_mail(self.ROW, FakeHttp().add(200, "Apply on our portal."), TODAY))
+        self.assertFalse(drafts.wants_mail(dict(self.ROW, method="owner emails", deadline="2000-01-01"), None, TODAY))
+        self.assertFalse(drafts.wants_mail(dict(self.ROW, method="owner emails", decision="WATCH"), None, TODAY))
+        self.assertTrue(drafts.wants_mail(dict(self.ROW, method="owner emails"), None, TODAY))
+
+    def test_blanks_and_invented_numbers_are_refused(self):
+        good = "I built a tool. " * 20
+        self.assertTrue(drafts._sound(good, "facts"))
+        self.assertFalse(drafts._sound(good + "[WRITE ONE SENTENCE]", "facts"))
+        self.assertFalse(drafts._sound(good + "It reached 99% accuracy.", "facts say 77"))
+
+    def test_an_unfinished_draft_is_not_put_into_gmail(self):
+        self.assertTrue(drafts.PLACEHOLDER.search("x [WRITE ONE SENTENCE OF YOUR OWN] y"))
+        self.assertFalse(drafts.PLACEHOLDER.search("a finished mail [1]"))
+
+    def test_robotics_mails_are_marked_for_the_robotics_resume(self):
+        text = "# DRAFT: Prof. A\nTo: a@b.ac.in\nSubject: aerial pick and place\n\nHello\n"
+        self.assertEqual(drafts.parse_mail(text)["resume"], "robotics")
+        other = "# DRAFT: Prof. B\nTo: a@b.ac.in\nSubject: tokenization\n\nHello\n"
+        self.assertEqual(drafts.parse_mail(other)["resume"], "general")
+
+
+
+
+class TailorTests(unittest.TestCase):
+    def test_a_resume_is_made_for_the_mail_and_attached(self):
+        from ca.tailor import Tailor
+
+        def run(args, **kw):
+            Path(args[args.index("--out") + 1]).write_bytes(b"%PDF-1.4 tailored")
+            self.assertIn("aerial", Path(args[args.index("--for") + 1]).read_text(encoding="utf-8"))
+            return types.SimpleNamespace(returncode=0, stdout="saved x\nfocus: robotics | projects: a\n")
+
+        saved = []
+        with tempfile.TemporaryDirectory() as tmp:
+            builder = Path(tmp) / "build.py"
+            builder.write_text("", encoding="utf-8")
+            gmail = drafts.Gmail("a@b.in", "pw", tailor=Tailor(builder, tmp, "Me_Resume.pdf", run=run),
+                                 save=lambda a, p, message: saved.append(message))
+            focus = gmail.put({"target_id": "x.md", "title": "Prof. A", "subject": "aerial robots", "body": "Hi", "to": ""})
+        self.assertEqual(focus, "robotics")
+        self.assertEqual([a.get_filename() for a in saved[0].iter_attachments()], ["Me_Resume.pdf"])
+
+    def test_without_a_builder_the_general_resume_is_used(self):
+        from ca.tailor import Tailor
+        self.assertIsNone(Tailor("missing.py", "nowhere").make({"subject": "x"}))
 
 
 if __name__ == "__main__":

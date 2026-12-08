@@ -5,13 +5,14 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import approvals, calendar_view, dates, db, deadlines, drafts as drafts_mod, facts as facts_mod, leetcode, planner, replan, tracker
+from . import approvals, calendar_view, contacts, dates, db, deadlines, drafts as drafts_mod, facts as facts_mod, leetcode, planner, replan, tracker
 from . import github as github_mod
 from . import clock as clk
 from . import digest as digest_mod
 from . import scorecard as scorecard_mod
 from . import crew_triage as crew_mod
 from . import triage as triage_mod
+from .llm import ModelError
 
 FOCUS_DAYS = 3
 
@@ -84,6 +85,41 @@ def sync_drafts(app, now: datetime) -> list:
         return []
     mail, posts = draft_folders(app)
     return drafts_mod.sync(app.conn, mail, posts, local_date(app, now), app.gmail, now=now)
+
+
+def write_due_mails(app, now: datetime, limit: int = 2) -> list:
+    """Write the mail for any application that needs one and has none. Each is looked at once a day.
+
+    Returns the organisations that need a mail but publish no address, so the owner can be told."""
+    if not app.private_dir or not app.output_dir:
+        return []
+    today, folder = local_date(app, now), Path(app.output_dir) / "tracker" / "outreach_drafts"
+    stuck, written = [], 0
+    for row in tracker.list_apps(app.conn):
+        key = f"mail_checked_{row['id']}"
+        if written >= limit or db.get_setting(app.conn, key, "") == today.isoformat():
+            continue
+        if list(folder.glob(f"app-{row['id']}-*.md")) or not drafts_mod.wants_mail(row, app.http, today):
+            db.set_setting(app.conn, key, today.isoformat())
+            continue
+        if not (drafts_mod.EMAIL.search(row["contact"] or "")
+                or contacts.published_email(app.http, row["source_link"])):
+            db.set_setting(app.conn, key, today.isoformat())
+            if not db.get_setting(app.conn, f"mail_stuck_{row['id']}", ""):
+                db.set_setting(app.conn, f"mail_stuck_{row['id']}", "told")
+                stuck.append(row["organisation"])
+            continue
+        try:
+            data = facts_mod.load(Path(app.private_dir) / "facts" / "facts.json")
+            drafts_mod.compose(app.model, app.http, row, data, folder, today, require_model=True)
+        except ModelError:
+            continue                                   # try again on the next round
+        except (ValueError, OSError) as exc:
+            print(f"warning: could not write a mail ({type(exc).__name__})")
+        else:
+            written += 1
+        db.set_setting(app.conn, key, today.isoformat())
+    return stuck
 
 
 def drafts(app, cmd, now: datetime) -> str:

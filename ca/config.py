@@ -13,7 +13,7 @@ from typing import Mapping, Optional
 
 SECRET_FIELDS = {"gemini_api_key", "whatsapp_token", "whatsapp_app_secret", "whatsapp_verify_token", "telegram_bot_token", "gmail_app_password"}
 # Not secret, but personal: shown only as set or missing.
-PERSONAL_FIELDS = {"owner_whatsapp", "output_dir", "telegram_owner_chat_id", "leetcode_user", "github_user", "private_dir", "gmail_address"}
+PERSONAL_FIELDS = {"owner_whatsapp", "output_dir", "telegram_owner_chat_id", "leetcode_user", "github_user", "private_dir", "gmail_address", "resume_python"}
 
 
 def parse_env_file(text: str) -> dict:
@@ -69,6 +69,7 @@ class Config:
 
     gmail_address: str = ""          # where mail drafts are saved (optional)
     gmail_app_password: str = ""
+    resume_python: str = ""          # Python that can run the private resume builder (optional)
 
     def redacted(self) -> dict:
         """Settings safe to log: secrets become 'set' or 'missing', nothing partial."""
@@ -127,4 +128,5 @@ def load_config(env: Optional[Mapping[str, str]] = None, env_file: Optional[str]
         notes_autopull=values.get("NOTES_AUTOPULL", "").strip().lower() in ("1", "true", "yes"),
         gmail_address=values.get("GMAIL_ADDRESS", "").strip(),
         gmail_app_password=values.get("GMAIL_APP_PASSWORD", "").strip(),
+        resume_python=values.get("RESUME_PYTHON", "").strip(),
     )
