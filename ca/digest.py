@@ -4,7 +4,7 @@ Reads, all optional (a missing file just means that section is left out):
   tracker/opportunities.csv     new and open opportunities, with deadlines
   tracker/DAILY_DIGEST.md       the scout's own written summary (first lines only)
   tracker/inbox_summary.json    mail the scout summarised: [{"date","from","subject","kind","summary"}]
-The bot never reads her mailbox itself; it only reads what those files say.
+This digest only reads those files; ca/inbox.py is what reads the mailbox itself.
 """
 from __future__ import annotations
 

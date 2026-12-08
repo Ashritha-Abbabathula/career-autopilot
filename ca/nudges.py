@@ -23,6 +23,22 @@ def streak_hint(conn, today: date, lc, gh) -> Optional[str]:
     return " ".join(parts)
 
 
+def night_check(conn, today: date, lc, gh, sheet: str = "") -> str:
+    """The nightly message: what is left, LeetCode, GitHub and the tracker."""
+    lines = [checkin(conn, today)]
+    if lc is None:
+        lines.append("LeetCode: I could not check it just now.")
+    else:
+        lines.append(f"LeetCode: {'done today' if lc.solved_today else 'nothing yet today'} (streak {lc.streak}).")
+    if gh is None:
+        lines.append("GitHub: I could not check it just now.")
+    else:
+        lines.append(f"GitHub: {gh.commits_today} pushed today." if gh.commits_today else "GitHub: nothing pushed today.")
+    if sheet:
+        lines.append(f"Check your applications:\n{sheet}")
+    return "\n".join(lines)
+
+
 def checkin(conn, today: date) -> str:
     todo = planner.tasks_on(conn, today, include_done=False)
     if not todo:

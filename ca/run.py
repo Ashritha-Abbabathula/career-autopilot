@@ -13,7 +13,7 @@ import time
 from datetime import date
 from pathlib import Path
 
-from . import calendar_server, db, drafts, handlers, outreach, tailor
+from . import calendar_server, db, drafts, handlers, inbox, outreach, tailor
 from .app import App
 from .approvals import Executors
 from .clock import SystemClock
@@ -74,6 +74,9 @@ def main() -> int:
                           resumes[0].name if resumes else "Resume.pdf", cfg.resume_python)
     app.gmail = drafts.Gmail(cfg.gmail_address, cfg.gmail_app_password, str(resumes[0]) if resumes else "",
                              robotics=str(robotics) if robotics.exists() else "", tailor=maker)
+    if app.gmail.ready:
+        app.fetch_mail = lambda after, today: inbox.fetch(cfg.gmail_address, cfg.gmail_app_password, after, today)
+    app.sheet_url = cfg.sheet_webhook_url
     sender = TelegramSender(http, cfg.telegram_bot_token, cfg.telegram_owner_chat_id)
     if cfg.calendar_port:
         try:

@@ -24,6 +24,8 @@ _POSTING = re.compile(r"\b(?:internship|interns?|fellowship|hackathon|scholarshi
 _SKIPTASK = re.compile(r"^skip\s+(?!#?\d+\b)(.+)$", re.I)
 
 _SENT = re.compile(r"^(?:sent|posted)\s+#?(\d+)$", re.I)
+_CHECKMAIL = re.compile(r"^(?:(?:check|read)\s+(?:my\s+|the\s+)?(?:mails?|e-?mails?)|(?:any\s+)?(?:new\s+)?(?:mails|replies))$", re.I)
+_REOPEN = re.compile(r"^reopen\s+#?(\d+)$", re.I)
 _DRAFTS = re.compile(r"^(?:(?:show|send|give)\s+)?(?:me\s+)?(?:my\s+|the\s+|all\s+)?(?:(?:mail|email|linkedin)s?\s+)?drafts?$|^(?:my\s+)?(?:mails|emails)$", re.I)
 _MAIL = re.compile(r"^(?:(?:write|draft|make|prepare)\s+(?:me\s+)?)?(?:a\s+|an\s+|the\s+)?(?:mail|email)\s+(?:for|to|about)?\s*(.+)$", re.I)
 _SHEET = re.compile(r"\b(?:sheet|spreadsheet)\b", re.I)
@@ -83,6 +85,11 @@ def parse(raw: str) -> Command:
         if kind == "edit" and number is None:
             return Command("free_text", text=text)
         return Command(kind, number=number, text=rest)
+    if _CHECKMAIL.match(text.strip(" .?!")):
+        return Command("checkmail", text=text)
+    m = _REOPEN.match(text)
+    if m:
+        return Command("reopen", number=int(m.group(1)), text=text)
     m = _SENT.match(text)
     if m:
         return Command("sent", number=int(m.group(1)), text=text)

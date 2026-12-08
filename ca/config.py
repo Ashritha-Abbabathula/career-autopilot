@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, fields
 from typing import Mapping, Optional
 
-SECRET_FIELDS = {"gemini_api_key", "whatsapp_token", "whatsapp_app_secret", "whatsapp_verify_token", "telegram_bot_token", "gmail_app_password"}
+SECRET_FIELDS = {"gemini_api_key", "whatsapp_token", "whatsapp_app_secret", "whatsapp_verify_token", "telegram_bot_token", "gmail_app_password", "sheet_webhook_url"}
 # Not secret, but personal: shown only as set or missing.
 PERSONAL_FIELDS = {"owner_whatsapp", "output_dir", "telegram_owner_chat_id", "leetcode_user", "github_user", "private_dir", "gmail_address", "resume_python"}
 
@@ -69,6 +69,7 @@ class Config:
 
     gmail_address: str = ""          # where mail drafts are saved (optional)
     gmail_app_password: str = ""
+    sheet_webhook_url: str = ""      # the Google Sheet's own script (optional, secret)
     resume_python: str = ""          # Python that can run the private resume builder (optional)
 
     def redacted(self) -> dict:
@@ -129,4 +130,5 @@ def load_config(env: Optional[Mapping[str, str]] = None, env_file: Optional[str]
         gmail_address=values.get("GMAIL_ADDRESS", "").strip(),
         gmail_app_password=values.get("GMAIL_APP_PASSWORD", "").strip(),
         resume_python=values.get("RESUME_PYTHON", "").strip(),
+        sheet_webhook_url=values.get("SHEET_WEBHOOK_URL", "").strip(),
     )

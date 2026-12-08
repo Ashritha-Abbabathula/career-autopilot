@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import clock as clk
 from . import handlers
-from . import calendar_view, uistate, db, digest, facts as facts_mod, replan, github, leetcode, linkedin, mentor, nudges, outbox, planner, scheduler, scorecard, telegram, tracker
+from . import calendar_view, uistate, db, digest, facts as facts_mod, replan, github, leetcode, linkedin, mentor, nudges, outbox, planner, scheduler, scorecard, sheet, telegram, tracker
 from .chat import step
 
 BUILDERS = {}          # extra jobs (for example the weekly scorecard) register a text builder here
@@ -42,7 +42,8 @@ def build_job_text(name, conn, http, cfg, now, today, app=None):
     if name == "morning_card":
         return planner.morning_card(conn, today)
     if name == "checkin":
-        return nudges.checkin(conn, today)
+        return nudges.night_check(conn, today, leetcode.fetch_stats(http, cfg.leetcode_user, now),
+                                  github.fetch_stats(http, cfg.github_user, now), handlers.sheet_link(cfg.private_dir))
     if name in ("streak_nudge", "streak_last_call"):
         lc = leetcode.fetch_stats(http, cfg.leetcode_user, now)
         gh = github.fetch_stats(http, cfg.github_user, now)
@@ -94,6 +95,8 @@ def tick(app, sender, http, cfg, clock) -> list:
         scheduler.mark_done(app.conn, db, name, local)
         handled.append(name)
     queue_new_drafts(app, now)
+    read_new_mail(app, now)
+    update_sheet(app, http)
     cap = cfg.daily_proactive_cap
     if local.date() <= mentor.EXAMS_END:
         cap = min(cap, EXAM_WEEK_CAP)                             # exam mode: about five a day at most
@@ -103,6 +106,7 @@ def tick(app, sender, http, cfg, clock) -> list:
 
 
 DRAFT_CHECK_MINUTES = 10
+MAIL_CHECK_MINUTES = 15
 
 
 def queue_new_drafts(app, now) -> None:
@@ -123,6 +127,28 @@ def queue_new_drafts(app, now) -> None:
     if stuck and not db.focus_active(app.conn, now):
         outbox.enqueue(app.conn, app.owner, f"{', '.join(stuck)} needs a mail but publishes no address. "
                        "Find it on their official page, then send 'mail <name>'.", "proactive", now=now)
+
+
+def read_new_mail(app, now) -> None:
+    """Every few minutes: replies, interviews, deadlines and rejections become tracker changes and tasks."""
+    last = db.get_setting(app.conn, "last_mail_check", "")
+    if app.fetch_mail is None or (last and (now - datetime.fromisoformat(last)).total_seconds() < MAIL_CHECK_MINUTES * 60):
+        return
+    db.set_setting(app.conn, "last_mail_check", now.isoformat())
+    try:
+        lines = handlers.check_inbox(app, now)
+    except Exception as exc:                                  # a bad mail or a dead network must not stop the bot
+        print(f"warning: mail check failed ({type(exc).__name__})", file=sys.stderr)
+        return
+    if lines:
+        outbox.enqueue(app.conn, app.owner, "From your mail:\n" + "\n".join(lines), "proactive", now=now)
+
+
+def update_sheet(app, http) -> None:
+    try:
+        sheet.push(app.conn, http, app.sheet_url)
+    except Exception as exc:
+        print(f"warning: sheet update failed ({type(exc).__name__})", file=sys.stderr)
 
 
 def send_attachments(app, sender) -> None:

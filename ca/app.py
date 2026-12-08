@@ -20,6 +20,7 @@ HELP = (
     "sheet - the link to your Google Sheet, and the tracker as a file\n"
     "mail N (or mail ISRO) - write a personalised mail for that tracker row\n"
     "drafts - mail and LinkedIn drafts waiting\n"
+    "check mail - replies, interviews, deadlines and rejections ('reopen N' undoes one)\n"
     "sent N / posted N - when you have sent or posted one\n"
     "done <task> / skip <task> - tick or drop something from today\n"
     "push <task> to <day> - move it (tomorrow, saturday, a date)\n"
@@ -56,6 +57,8 @@ class App:
         self.model = model or NoModel()
         self.executors = executors or Executors()
         self.gmail = drafts.Gmail()             # set up by run.py when Gmail details are in .env
+        self.fetch_mail = None                  # (after_uid, today) -> new mail; set up by run.py
+        self.sheet_url = ""                     # the Sheet's own script; set up by run.py
         self.handlers: Dict[str, Handler] = {}
 
     def register(self, kind: str, fn: Handler) -> None:

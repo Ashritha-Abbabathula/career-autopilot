@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import approvals, calendar_view, contacts, dates, db, deadlines, drafts as drafts_mod, facts as facts_mod, leetcode, planner, replan, tracker
 from . import github as github_mod
+from . import gmail_drafts as gmail_mod, inbox as inbox_mod
 from . import clock as clk
 from . import digest as digest_mod
 from . import scorecard as scorecard_mod
@@ -68,11 +70,12 @@ def sheet(app, cmd, now: datetime) -> str:
     csv_path = next((p for p in (tracker_out(app), tracker_csv(app)) if p and p.is_file()), None)
     if csv_path:
         app.attachments.append(("applications.csv", csv_path.read_bytes(), "Your tracker as of now."))
-    id_file = Path(app.private_dir) / "tracker" / "SHEET_ID.txt"
-    if not id_file.is_file():
+    link = sheet_link(app.private_dir)
+    if not link:
         return "No Google Sheet is linked yet. Here is the tracker as a file."
-    return (f"Your Google Sheet:\nhttps://docs.google.com/spreadsheets/d/{id_file.read_text(encoding='utf-8').strip()}/edit\n\n"
+    note = ("I keep it up to date." if app.sheet_url else
             "The morning scout updates the Sheet, so the attached file is the newest copy.")
+    return f"Your Google Sheet:\n{link}\n\n{note}"
 
 
 def draft_folders(app):
@@ -120,6 +123,86 @@ def write_due_mails(app, now: datetime, limit: int = 2) -> list:
             written += 1
         db.set_setting(app.conn, key, today.isoformat())
     return stuck
+
+
+def check_inbox(app, now: datetime) -> list:
+    """Read new mail, update the tracker and add tasks. Returns one line per thing worth telling her."""
+    if app.fetch_mail is None:
+        return []
+    today_ = local_date(app, now)
+    last = int(db.get_setting(app.conn, "inbox_last_uid", "0") or 0)
+    mails = app.fetch_mail(last, today_)
+    written_to = {}
+    for row in app.conn.execute("SELECT payload FROM approvals WHERE kind = 'email_draft'"):
+        payload = json.loads(row["payload"])
+        if payload.get("to"):
+            written_to[payload["to"].lower()] = payload.get("title", payload["to"])
+    lines, changed = [], False
+    for mail_ in mails:
+        found = inbox_mod.read(mail_, tracker.list_apps(app.conn), written_to, today_)
+        if found is not None:
+            lines.append(_act_on(app, found, today_, now))
+            changed = changed or found.row_id is not None
+        db.set_setting(app.conn, "inbox_last_uid", str(mail_.uid))
+    if changed:
+        sync_tracker(app)
+    return lines
+
+
+def _add_mail_task(app, title: str, day, now: datetime) -> None:
+    app.conn.execute("INSERT INTO tasks (title, kind, planned_date, minutes, movable, source, created_at) "
+                     "VALUES (?,?,?,?,1,'mail',?)", (title[:160], "touch", day.isoformat(), 15, now.isoformat(timespec="seconds")))
+    app.conn.commit()
+
+
+def _act_on(app, found, today_, now: datetime) -> str:
+    subject = " ".join(found.mail.subject.split())[:80] or "(no subject)"
+    row = tracker.get(app.conn, found.row_id) if found.row_id else None
+    if found.kind == "rejected":
+        if row is None:
+            return f"{found.who} said no ('{subject}'). Nothing in your tracker to cross off."
+        note = f"{row['notes']} | {today_.isoformat()} rejected by mail (was: {row['status']}): {subject}".strip(" |")
+        tracker.update(app.conn, row["id"], status="rejected", next_action="", next_action_date="", notes=note)
+        return (f"Rejected: {row['organisation']}, crossed off ('{subject}'). "
+                f"If I got that wrong, send 'reopen {row['id']}'.")
+    when = f", by {found.due.strftime('%d %b')}" if found.due else ""
+    verb = {"interview": "Answer", "deadline": "Finish", "reply": "Reply to"}[found.kind]
+    day_ = max(today_, found.due - timedelta(days=1)) if found.due and found.kind == "deadline" else today_
+    _add_mail_task(app, f"{verb} {found.who}: {subject}{when}", day_, now)
+    if row is not None:
+        fields = {"next_action": f"{verb} the mail '{subject}'", "next_action_date": (found.due or today_).isoformat()}
+        if found.kind == "interview":
+            fields["status"] = "interview"
+        tracker.update(app.conn, row["id"], **fields)
+    label = {"interview": "Interview or test", "deadline": "Deadline", "reply": "Reply"}[found.kind]
+    return f"{label}: {found.who} ('{subject}'{when}). Added to your tasks for {day_.strftime('%d %b')}."
+
+
+def checkmail(app, cmd, now: datetime) -> str:
+    if app.fetch_mail is None:
+        return "I can't read your mail yet: add GMAIL_ADDRESS and GMAIL_APP_PASSWORD to .env."
+    try:
+        lines = check_inbox(app, now)
+    except gmail_mod.GmailError as exc:
+        return str(exc)
+    return "\n".join(lines) if lines else "No new replies, interviews, deadlines or rejections in your mail."
+
+
+def reopen(app, cmd, now: datetime) -> str:
+    row = tracker.get(app.conn, cmd.number)
+    if row is None or row["status"] != "rejected":
+        return f"Application {cmd.number} is not marked rejected."
+    was = re.findall(r"\(was: ([^)]*)\)", row["notes"] or "")
+    tracker.update(app.conn, cmd.number, status=was[-1] if was else "applied")
+    sync_tracker(app)
+    return f"Reopened: {row['organisation']}."
+
+
+def sheet_link(private_dir) -> str:
+    id_file = Path(private_dir) / "tracker" / "SHEET_ID.txt"
+    if not private_dir or not id_file.is_file():
+        return ""
+    return f"https://docs.google.com/spreadsheets/d/{id_file.read_text(encoding='utf-8').strip()}/edit"
 
 
 def drafts(app, cmd, now: datetime) -> str:
@@ -305,5 +388,5 @@ def register_all(app) -> None:
     for kind, fn in (("calendar", calendar), ("scorecard", scorecard), ("digest", digest), ("triage", triage),
                      ("done", done), ("skip_task", skip_task), ("push", push), ("free", free), ("undo", undo),
                      ("apps", apps), ("today", today), ("week", week), ("applied", applied), ("focus", focus),
-                     ("show", show), ("day", day), ("sheet", sheet), ("drafts", drafts), ("mail", mail), ("sent", sent)):
+                     ("show", show), ("day", day), ("sheet", sheet), ("drafts", drafts), ("mail", mail), ("sent", sent), ("checkmail", checkmail), ("reopen", reopen)):
         app.register(kind, fn)
